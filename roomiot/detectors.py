@@ -23,7 +23,7 @@ import re
 import statistics
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from paths import ROOT as HERE  # project root (roomiot/paths.py)
 DATA_DIR = os.path.join(HERE, "data", "detectors")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 MAX_SRC = 64 * 1024

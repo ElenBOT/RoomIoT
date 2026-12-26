@@ -124,7 +124,7 @@ class TestT115uStatic(unittest.TestCase):
 class TestT115uBackend(unittest.TestCase):
     def setUp(self):
         import sys
-        sys.path.insert(0, str(ROOT))
+        sys.path.insert(0, str(ROOT / "roomiot"))
         import pages
         self.pages = pages
         data = json.loads((ROOT / "data" / "pages.json").read_text(encoding="utf-8"))["pages"]

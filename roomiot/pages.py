@@ -25,7 +25,7 @@ import computepy
 import mathexpr
 import rollups
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from paths import ROOT as HERE  # project root (roomiot/paths.py)
 DATA_FILE = os.path.join(HERE, "data", "pages.json")
 HISTORY_DB = os.path.join(HERE, "data", "sensord", "history.db")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")

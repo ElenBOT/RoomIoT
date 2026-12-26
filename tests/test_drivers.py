@@ -11,6 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TMP = tempfile.mkdtemp(prefix="t92u-")
 os.environ["ROOMIOT_PREFS"] = os.path.join(TMP, "sensor_prefs.json")
 os.environ["SENSOR_CTX_DIR"] = os.path.join(TMP, "ctx")          # no live pool: never the board's /run/sensor_ctx
+import os as _os, sys as _sys  # backend modules live in roomiot/
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "roomiot"))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import drivers as D  # noqa: E402
 import sensorpipe as P  # noqa: E402

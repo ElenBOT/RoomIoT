@@ -188,7 +188,7 @@ const ABOUT = {
       "An invalid manifest is skipped and listed as a warning at the top of this page."]},
     {h:"Writing a manifest", items:[
       "Main fields: `id` (= folder name), `model`, `protocol`, `bus`, `address`, `pins`, `sampling` {default_s, min_s, max_s}, `driver.plugin_c`, `readings`, `derived_py`.",
-      "New hardware (a new chip or C plugin) is added on the board, not here: see `DRIVER_GUIDE.md` and `docs/sensors-and-manifests.md`."]},
+      "New hardware (a new chip or C plugin) is added on the board, not here: see `docs/driver-guide.md` and `docs/sensors-and-manifests.md`."]},
     {h:"How readings are stored", items:[
       "Each plugin writes its latest sample to a small JSON file in RAM (`/run/sensor_ctx/<id>.json`).",
       "The app stores every raw and derived reading in SQLite `data/sensord/history.db`, and keeps 5 min, 1 h and 6 h averages (rollups) for long ranges.",
@@ -247,7 +247,7 @@ const ABOUT = {
       "Restart plugin: restarts this sensor's process, which runs `startup()` again.",
       "Reload sensord: re-reads the configuration of every sensor."]},
     {h:"New hardware", items:[
-      "Adding a new chip, bus or C plugin is done on the board, not here: see `DRIVER_GUIDE.md`."]}
+      "Adding a new chip, bus or C plugin is done on the board, not here: see `docs/driver-guide.md`."]}
   ],
   pool: (d) => [
     {h:"Shared RAM pool", items:[

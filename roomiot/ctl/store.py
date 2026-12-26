@@ -26,7 +26,7 @@ def data_dir() -> str:
     env = os.environ.get("CTL_DATA")
     if env:
         return os.path.abspath(env)
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    from paths import ROOT as here
     return os.path.join(here, "data")
 
 

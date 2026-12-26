@@ -11,7 +11,7 @@ derivepy.py (checked + restricted); values may be numbers or strings.
 
 effective(id) merges the two. A manifest update (git pull) never clobbers user preferences,
 and a preference can never change what the hardware is (bus, address, plugin, raw keys).
-See DRIVER_GUIDE.md.
+See docs/driver-guide.md.
 """
 import copy
 import json
@@ -21,7 +21,7 @@ import threading
 
 import derivepy
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from paths import ROOT as HERE  # project root (roomiot/paths.py)
 DIR = os.environ.get("ROOMIOT_DRIVERS", os.path.join(HERE, "drivers"))
 PREFS = os.environ.get("ROOMIOT_PREFS", os.path.join(HERE, "data", "sensor_prefs.json"))
 SCHEMA_VERSION = 1

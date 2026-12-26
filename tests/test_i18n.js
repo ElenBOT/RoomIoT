@@ -19,7 +19,7 @@ ok("t(): English table, {vars}, functions, key fallback", ()=>{
 });
 ok("every page module keeps an en table and no other language", ()=>{
   const fs=require("fs"), path=require("path"), dir=path.join(__dirname,"..","static");
-  for(const f of ["common.js","home.js","temp.js","ir-ac.js","page.js","pagewiz.js","sensors.js","datatools.js","filters.js","expr.js","fonts.js","shared-ui.js"]){
+  for(const f of ["common.js","home.js","page.js","sensors.js","fonts.js","shared-ui.js"]){
     const s=fs.readFileSync(path.join(dir,f),"utf8");
     assert.ok(!/\bzh\s*:/.test(s), f+" still has a zh table");
     assert.ok(!/===\s*"zh"/.test(s), f+" still branches on zh");

@@ -8,6 +8,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "roomiot"))
 
 from ctl.rules import (  # noqa: E402
     Action, Rule, RuleError, Safety, condition_holds, default_state,

@@ -1,6 +1,6 @@
 """HTTP routes for sensord (t65u). t92u: the browser C editor is gone - plugins come from
 drivers/<id>/manifest.json → driver.plugin_c and are compiled at service start (boot()) when
-the source changed. POST /hub/sensors/<id>/build* now answer 410 (see DRIVER_GUIDE.md).
+the source changed. POST /hub/sensors/<id>/build* now answer 410 (see docs/driver-guide.md).
 
 GET  /hub/sensord                      sensord status + ctx docs + pipeline + security note
 POST /hub/sensord/start                start sensord as this user (no root)
@@ -161,7 +161,7 @@ def handle(h, path, m):
         if REMOVED_BUILD:
             return h._j(410, {"ok": False, "error": "removed in t92u: the C plugin of a sensor is the file named by "
                               "drivers/%s/manifest.json → driver.plugin_c; edit it on the board and restart room-iot.service "
-                              "(it is compiled when it changed). See DRIVER_GUIDE.md." % did})
+                              "(it is compiled when it changed). See docs/driver-guide.md." % did})
         if proxied(h):
             return h._j(403, {"ok": False, "error": "compile / run is only answered on the dev port directly"})
         if act is None:

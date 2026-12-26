@@ -20,7 +20,7 @@ Dev-only extras (production on 8080 is never modified):
     get, create (POST), save (PUT, .bak kept), archive (POST …/archive, no delete),
     export one / all, import (validated, all-or-nothing), test read (sandboxed script,
     dry run; the real DHT11 decodes production's latest STORED reading), script check,
-    simulated series / current values. See SENSORS.md.
+    simulated series / current values. See docs/sensor-definitions-legacy.md.
   * POST/PUT/DELETE /ctl/* — IR-AC control API (own SQLite under ./data/,
     dry-run sender, rule scheduler). GET /api/* stays a read-only proxy;
     delete/clear/reset/remove/wipe are still blocked. Production is untouched.
@@ -33,6 +33,7 @@ import gzip
 import http.server
 import json
 import os
+import paths
 import re
 import socket
 import socketserver
@@ -79,7 +80,7 @@ except Exception as _e:  # noqa: BLE001
     sys.stderr.write("hub unavailable: %r\n" % (_e,))
 
 PORT = int(os.environ.get("DEV_PORT", "8081"))       # DEV_PORT / DEV_UPSTREAM: only for local test runs
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+ROOT = os.path.join(paths.ROOT, "static")
 BLOCK = ("delete", "clear", "reset", "remove", "wipe")
 UPSTREAM = os.environ.get("DEV_UPSTREAM", "http://127.0.0.1:8080")   # t79u: this server itself (acdev reads /api/history)
 try:
@@ -89,10 +90,10 @@ except Exception as _e:  # noqa: BLE001
     sys.stderr.write("localapi unavailable: %r\n" % (_e,))
 PROXY_TIMEOUT = 60
 # t92u: the old in-browser sensor editor routes (create / import / templates / script check / test read /
-# C compile) are gone; sensors are drivers/<id>/manifest.json + a C plugin (DRIVER_GUIDE.md)
+# C compile) are gone; sensors are drivers/<id>/manifest.json + a C plugin (docs/driver-guide.md)
 GONE = {"ok": False, "error": "removed in t92u: sensors are defined by drivers/<id>/manifest.json + a C plugin "
-                              "(see DRIVER_GUIDE.md); the web UI only edits name, interval, enabled and derived "
-                              "readings (PUT /hub/drivers/<id>/prefs)", "guide": "DRIVER_GUIDE.md"}
+                              "(see docs/driver-guide.md); the web UI only edits name, interval, enabled and derived "
+                              "readings (PUT /hub/drivers/<id>/prefs)", "guide": "docs/driver-guide.md"}
 AC_TTL_S = 180
 
 _ac_lock = threading.Lock()

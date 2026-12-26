@@ -50,7 +50,7 @@ int read_double(const char *path, double *out);         /* 0 ok, -1 error */
 int gpio_get(int chip, int line);
 int gpio_set(int chip, int line, int value);
 
-/* ---- I2C via /dev/i2c-N (needs the i2c overlay; see SENSORS.md) ---- */
+/* ---- I2C via /dev/i2c-N (needs the i2c overlay; see docs/sensor-definitions-legacy.md) ---- */
 int  i2c_open(int bus, int addr);                       /* fd or -1 */
 int  i2c_write(int fd, const uint8_t *buf, int n);
 int  i2c_read(int fd, uint8_t *buf, int n);

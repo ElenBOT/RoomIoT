@@ -8,7 +8,7 @@ add, edit, test, export and import definitions.
 
 > Scope: the development copy only (port 8081, `~/dev-frontend`). The production app on 8080 /
 > `dht-web.service`, the real DHT11 reader (`dht11.c`, one stored reading every 60 s) and
-> `ac_detect.py` are not touched by any of this. UI language: English only for now (see "Languages").
+> `roomiot/ac_detect.py` are not touched by any of this. UI language: English only for now (see "Languages").
 
 > **t65u: the sensors now run on a C pipeline (sensord).** Read "Acquisition in C: sensord" at the end
 > first. The Python read scripts below are still kept and are used as the *fallback* when sensord is not
@@ -21,9 +21,9 @@ add, edit, test, export and import definitions.
 | `sensors/<id>.json` | One definition (written from the built-ins on first start; after that the file wins) |
 | `sensors/<id>.json.bak` | The previous version (kept on every save) |
 | `sensors/archive/<id>.<UTC time>.json` | Archived definitions (there is no delete; archive = move here) |
-| `sensordefs.py` | Format validation, storage, pin conflicts, export/import, test read, simulated series |
-| `sensordefs_builtin.py` | Built-in definitions (dht11 / bh1750 / ens160 / ir-led / rf433) and the templates |
-| `sensorbox.py`, `sensorbox_child.py` | Script sandbox (static check + child process) |
+| `roomiot/sensordefs.py` | Format validation, storage, pin conflicts, export/import, test read, simulated series |
+| `roomiot/sensordefs_builtin.py` | Built-in definitions (dht11 / bh1750 / ens160 / ir-led / rf433) and the templates |
+| `roomiot/sensorbox.py`, `roomiot/sensorbox_child.py` | Script sandbox (static check + child process) |
 | `docs/sensor-examples/*.json` | One exported example per template, plus a bundle of the built-ins |
 
 The environment variable `HUB_SENSORS` changes the definitions folder (used by the tests).
@@ -345,9 +345,9 @@ GPIO/I2C devices op0's groups allow). It is not a sandbox; only people on the ta
 ```
 sensord/                 C sources: sensord.c (daemon), sched.c/h (state machine + conf), ctxfile.c/h,
                          sensor_rt.c (plugin runtime + main), sensor_api.h, build.sh, tests/, templates/
-sensorbuild.py           compile / test / activate / rollback, sensord.conf, socket client, start
-sensorpipe.py            get() graph, ctx watcher, cache, history, snapshot
-sensordapi.py            the HTTP routes above + boot (migrate, build, start sensord, start watcher)
+roomiot/sensorbuild.py           compile / test / activate / rollback, sensord.conf, socket client, start
+roomiot/sensorpipe.py            get() graph, ctx watcher, cache, history, snapshot
+roomiot/sensordapi.py            the HTTP routes above + boot (migrate, build, start sensord, start watcher)
 data/sensord/            bin/ (sensord, libsensorrt.a), build/<id>/{staging,current,prev}, sensord.conf,
                          sensord.sock (0600), sensord.log, logs/<id>.log, history.db, ctx_snapshot.json
 /dev/shm/sensor_ctx/     <id>.json (tmpfs; /run is root-only on this board)

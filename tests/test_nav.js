@@ -70,7 +70,7 @@ ok("every page loads nav.js + nav.css right after its nav; Home page exists", ()
   for(const id of ["gridSensors","gridCtl","gridPages","addPageBtn","dlOpen","navList","gridSys","navSave"]) assert.ok(h.includes('id="'+id+'"'), id);
   assert.ok(!h.includes('id="addType"'), "the old Add device row is gone");
   assert.ok(!h.includes('id="sampBox"') && !h.includes('id="secSamp"'), "t93u: no Sampling rates section on Home");
-  const js=["home.js","nav.js","pagewiz.js","page.js","datasrc.js"].map(f=>fs.readFileSync(path.join(dir,f),"utf8")).join("\n");
+  const js=["home.js","nav.js","page.js","datasrc.js"].map(f=>fs.readFileSync(path.join(dir,f),"utf8")).join("\n");
   assert.ok(!/\.innerHTML\s*=|insertAdjacentHTML|\beval\(|new Function\(/.test(js), "no innerHTML / eval");
 });
 /* ---------------- t53u ---------------- */
@@ -89,7 +89,7 @@ ok("t57u: the real sensor is labelled AHT20 (t88u), with no leftover page label"
   assert.strictEqual(t.source.model,"AHT20"); assert.strictEqual(t.source.page_label, undefined);
   assert.deepStrictEqual(N.DEFAULT.devices.map(d=>d.source.model),["AHT20","IR LED (dry-run)","BH1750","ENS160","RF 433MHz"]);
   const fs=require("fs"), path=require("path"), dir=path.join(__dirname,"..","static");
-  for(const f of ["index.html","temp.js","common.js","nav.js","page.js"]){      // t88u: the DHT11 is gone from the pages
+  for(const f of ["index.html","common.js","nav.js","page.js"]){      // t88u: the DHT11 is gone from the pages
     const txt=fs.readFileSync(path.join(dir,f),"utf8");
     assert.ok(!txt.includes("DHT11"), f+" still mentions DHT11");
   }
@@ -108,28 +108,6 @@ ok("t53u: simStep reads the cached dev settings, clamps to 30–3600, default 60
   localStorage.setItem("hubSettings_v1",JSON.stringify({sampling:{light:{interval_s:120},air:{interval_s:5}}}));
   assert.strictEqual(N.simStep("light"),120); assert.strictEqual(N.simStep("air"),60);
   localStorage.setItem("hubSettings_v1","garbage"); assert.strictEqual(N.simStep("light"),60);
-});
-ok("t53u wizard: ids, step checks, device output", ()=>{
-  const W=require("../static/pagewiz.js");
-  assert.strictEqual(W.newPageId("Bedroom overview",[]),"bedroom-overview");
-  assert.strictEqual(W.newPageId("臥室總覽",[{id:"page"}]),"page-2");
-  assert.strictEqual(W.newPageId("9 lives",[]),"page");
-  const st=W.blank(); st.name="";
-  assert.strictEqual(W.checkStep(st,1),"er_name"); st.name="Bed";
-  assert.strictEqual(W.checkStep(st,1),null);
-  st.values=[]; assert.strictEqual(W.checkStep(st,2),"er_values");
-  st.values=["temp","lux"]; W.prune(st);
-  assert.deepStrictEqual(st.tiles,["temp","temp"]);           // hum tile fell back to a chosen value
-  assert.deepStrictEqual(st.charts[0].series.map(s=>s.value),["temp"]);
-  st.charts[0].series.push({value:"lux",color:"#zzzzzz"}); assert.strictEqual(W.checkStep(st,4),"er_color");
-  st.charts[0].series[1].color="#C48A16"; assert.strictEqual(W.checkStep(st,5),null);
-  st.tiles=[]; st.charts=[]; assert.strictEqual(W.checkStep(st,4),"er_empty");
-  st.tiles=["lux"]; const d=W.toDevice(st,N.DEFAULT.devices);
-  assert.strictEqual(d.id,"bed"); assert.strictEqual(d.page,"page.html?id=bed"); assert.strictEqual(d.type,"custom");
-  assert.strictEqual(d.source.kind,"real"); assert.strictEqual(d.nav.order,6);
-  const back=W.fromDevice(d); assert.deepStrictEqual(back.values,["temp","lux"]);
-  st.values=["lux"]; W.prune(st); assert.strictEqual(W.toDevice(st,[]).source.kind,"simulated");
-  { const b=W.blank(); b.values=["lux"]; W.prune(b); assert.deepStrictEqual(b.charts[0].series.map(x=>x.value),["lux"]); }   // t60u: no empty chart after the values change
 });
 ok("t58u: row subtext drops a repeated model / default name (RF 433MHz)", ()=>{
   const H=require("../static/home.js");
@@ -155,7 +133,7 @@ ok("t58u: dateStr / localInput are unambiguous YYYY-MM-DD (not MM/DD/YYYY)", ()=
 });
 ok("t60u: pages are lang=en with no zh-Hant tag left; generated page keeps title+edit on one row", ()=>{
   const fs=require("fs"), path=require("path"), dir=path.join(__dirname,"..","static");
-  for(const f of ["common.js","temp.js","ir-ac.js","home.html","index.html","light.html","air.html","ir-ac.html","page.html"]){
+  for(const f of ["common.js","home.html","index.html","light.html","air.html","ir-ac.html","page.html"]){
     const txt=fs.readFileSync(path.join(dir,f),"utf8");
     assert.ok(!/zh-Hant/.test(txt), f+" still has a zh-Hant tag");
     if(f.endsWith(".html")) assert.ok(/<html lang="en"/.test(txt), f+" is not lang=en");

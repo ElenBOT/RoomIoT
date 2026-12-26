@@ -15,6 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parent / "roomiot"))
 # t59u: never read or write the real sensors/ folder from a test
 os.environ["HUB_SENSORS"] = tempfile.mkdtemp(prefix="t59u-hub-sensors-")
 os.environ.setdefault("ROOMIOT_PREFS", os.path.join(tempfile.mkdtemp(prefix="t92u-prefs-"), "sensor_prefs.json"))  # t92u: never touch data/sensor_prefs.json
@@ -350,7 +351,7 @@ class Routes(unittest.TestCase):
         os.environ["CTL_DATA"] = cls.tmp
         cls.up = socketserver.TCPServer(("127.0.0.1", 0), _Up)
         threading.Thread(target=cls.up.serve_forever, daemon=True).start()
-        import devserver
+        import server as devserver
         cls.ds = devserver
         if devserver.CTL_OK:                       # never touch the live ctl.db from a test
             devserver.ctl_store.set_db_path(os.path.join(cls.tmp, "ctl.db"))

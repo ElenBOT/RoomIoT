@@ -4,6 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "roomiot"))
 import derivepy as D  # noqa: E402
 
 RAW = {"temp": 30.48, "hum": 59.58}

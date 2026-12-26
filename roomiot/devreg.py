@@ -1,6 +1,6 @@
 """t52u device registry for the 8081 dev frontend.
 
-One JSON file (``devices.json`` next to devserver.py, NOT under static/) lists every
+One JSON file (``devices.json`` in the project root, NOT under static/) lists every
 device the hub knows about. Pages, the nav bar and the Home page are all derived from
 it. Several devices may share a type ("1F temp", "2F temp"): a type names a page
 *template*; extra instances open the same template with ``?dev=<id>``.
@@ -11,11 +11,12 @@ previous version is kept as ``devices.json.bak``.
 import copy
 import json
 import os
+import paths
 import re
 import threading
 import time
 
-PATH = os.environ.get("HUB_DEVICES", os.path.join(os.path.dirname(os.path.abspath(__file__)), "devices.json"))
+PATH = os.environ.get("HUB_DEVICES", os.path.join(paths.ROOT, "devices.json"))
 VERSION = 1
 MAX_DEVICES = 32
 
@@ -402,7 +403,7 @@ def payload():
 # Desired sampling rates. Simulated sensors: applied to their demo generators (pages read
 # them). The real DHT11: stored as a wish only — production's sample/store intervals are
 # never written from here (needs the owner's explicit approval + the staging routine).
-SETTINGS_PATH = os.environ.get("HUB_SETTINGS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dev_settings.json"))
+SETTINGS_PATH = os.environ.get("HUB_SETTINGS", os.path.join(paths.ROOT, "dev_settings.json"))
 SIM_MIN, SIM_MAX = 30, 3600
 SETTINGS_DEFAULT = {"version": 1, "sampling": {
     "light": {"interval_s": 60},
@@ -493,7 +494,7 @@ def save_settings(doc):
                     if _drv.effective(sid)["sampling"]["interval_s"] != iv:
                         _drv.update_prefs(sid, {"sampling": {"interval_s": iv}})
                         try:
-                            if os.path.abspath(_drv.PREFS) == os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sensor_prefs.json"):
+                            if os.path.abspath(_drv.PREFS) == os.path.join(paths.ROOT, "data", "sensor_prefs.json"):
                                 import driverapi           # only the real prefs file drives the running sensord (tests use a temp one)
                                 driverapi._apply_sensord()
                         except Exception:  # noqa: BLE001 - sensord picks it up on the next reload/boot

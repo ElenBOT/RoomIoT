@@ -12,7 +12,7 @@ WorkingDirectory=/home/op0/dev-frontend
 Environment=DEV_PORT=8080
 Environment=CTL_NOSCHED=1
 Environment=DEV_UPSTREAM=http://127.0.0.1:8080
-ExecStart=/usr/bin/python3 /home/op0/dev-frontend/devserver.py
+ExecStart=/usr/bin/python3 /home/op0/dev-frontend/roomiot/server.py
 Restart=on-failure
 RestartSec=3
 
@@ -46,7 +46,7 @@ For app changes use only `sudo systemctl restart room-iot.service`.
 
 ## Checks before a release
 
-- `python3 -m py_compile *.py` on the board.
+- `python3 -m py_compile roomiot/*.py roomiot/ctl/*.py` on the board.
 - The board has no node; run `node --check static/<file>.js` on a copy elsewhere.
 - Pages return 200; delete API still 405 / 403.
 

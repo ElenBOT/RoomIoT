@@ -7,6 +7,7 @@ returned — only this machine's own addresses and names.
 """
 import json
 import os
+import paths
 import shutil
 import socket
 import subprocess
@@ -137,7 +138,7 @@ def system(sched_status=None):
             s = dict(_cache["sys"])
             s["devserver"] = dict(s["devserver"], scheduler=sched_status)
             return s
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = paths.ROOT
     try:
         import localapi                     # t79u: stored sensord history (data/sensord/history.db)
         st = localapi.stats()

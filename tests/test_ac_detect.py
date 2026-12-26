@@ -4,6 +4,7 @@ from __future__ import annotations
 import json, os, sys, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "roomiot"))
 import ac_detect as det
 
 

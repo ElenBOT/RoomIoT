@@ -1,6 +1,6 @@
 """t60u: the app ships English only. No CJK character may appear in shipped UI text.
 
-Scanned: static/ (js, html, css), the server modules (*.py, ctl/*.py), SENSORS.md and docs/.
+Scanned: static/ (js, html, css), the server modules (*.py, ctl/*.py), docs/sensor-definitions-legacy.md and docs/.
 Not scanned: tests/ (they hold Chinese *user data* on purpose, to prove it is preserved)
 and backup/, sensors/, data/ (runtime data). ALLOW lists the only exceptions."""
 import os
@@ -17,7 +17,7 @@ ALLOW = {}
 
 def shipped_files():
     out = []
-    for base in ("static", "ctl", "docs"):
+    for base in ("static", "roomiot", "docs"):
         for dp, dn, fn in os.walk(os.path.join(ROOT, base)):
             dn[:] = [d for d in dn if d != "__pycache__"]
             out += [os.path.join(dp, f) for f in fn if f.endswith(SCAN_EXT)]
@@ -63,6 +63,8 @@ class EnglishOnly(unittest.TestCase):
                 self.assertEqual(opts, ["en"], f)
 
     def test_server_messages_are_english(self):
+        import os as _os, sys as _sys  # backend modules live in roomiot/
+        _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "roomiot"))
         import sensordefs as S
         d = S.template("i2c-reg")
         d["protocol"]["address"] = 999

@@ -104,7 +104,7 @@ Recommended later path, in order:
 3. **Transmit with `ir-ctl`** (v4l-utils) on a `lirc` / `gpio-ir-tx`
    character device, *or* a small C helper using `pigpio` / `lgpio`
    wave timing. `LIRC` + `irsend` is the older equivalent.
-4. **Plug it in behind `BrandSender`.** `ctl/ir.py` already has a
+4. **Plug it in behind `BrandSender`.** `roomiot/ctl/ir.py` already has a
    `DryRunSender` and a `BrandSender` protocol. A future `IrCtlSender`
    should implement the same `send(brand_id, state) -> dict` shape and
    be selected by a config flag (default remains dry-run). Keep a

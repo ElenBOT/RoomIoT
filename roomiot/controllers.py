@@ -11,7 +11,7 @@ import json
 import os
 import threading
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from paths import ROOT as HERE  # project root (roomiot/paths.py)
 DEVICES = os.path.join(HERE, "devices.json")
 PREFS = os.path.join(HERE, "data", "controller_prefs.json")
 MANIFESTS = os.path.join(HERE, "controllers")

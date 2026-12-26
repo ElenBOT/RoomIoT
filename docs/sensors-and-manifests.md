@@ -8,7 +8,7 @@ skipped and shown as a warning on Manage sensors.
 
 Current drivers: `aht20`, `aht21`, `bh1750`, `ens160`.
 
-Two layers make the effective sensor configuration (`drivers.py`):
+Two layers make the effective sensor configuration (`roomiot/drivers.py`):
 
 | Layer | File | Who writes it |
 |---|---|---|
@@ -56,7 +56,7 @@ Short example (see `drivers/bh1750/manifest.json` for a full one):
 }
 ```
 
-The full reference and the C plugin skeleton are in [`../DRIVER_GUIDE.md`](../DRIVER_GUIDE.md).
+The full reference and the C plugin skeleton are in [`driver-guide.md`](driver-guide.md).
 
 ## `data/sensor_prefs.json`
 
@@ -83,7 +83,7 @@ def derive(raw):
 - Runs right after each sample; results are stored with the **same timestamp** as the raw values
   (numbers in `readings`, texts in `readings_text`).
 - Reading ids: `^[A-Za-z_][A-Za-z0-9_]*$`, at most 32 characters.
-- The code is checked before it runs (`derivepy.py`): no `import`, no names starting with `_`, a line budget at run time.
+- The code is checked before it runs (`roomiot/derivepy.py`): no `import`, no names starting with `_`, a line budget at run time.
   This guards against mistakes; it is not a hardened sandbox.
 - When a derived formula changes, the UI asks **"Recompute past data?"**.
 

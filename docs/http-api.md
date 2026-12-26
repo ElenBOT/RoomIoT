@@ -1,6 +1,6 @@
 # HTTP API
 
-Served by `devserver.py` on port 8080. JSON unless noted. This list follows the code as of t154u.
+Served by `roomiot/server.py` on port 8080. JSON unless noted. This list follows the code as of t154u.
 
 ## Pages (static)
 
@@ -10,7 +10,7 @@ Served by `devserver.py` on port 8080. JSON unless noted. This list follows the 
 | GET | `/home.html`, `/page.html?id=`, `/sensors.html`, `/page-editor.html`, `/controllers.html`, `/ir-ac.html` | Web UI |
 | GET | `/settings.html`, `/overview.html` | Redirect to Home |
 
-## Room sensor (`/api/*`, `localapi.py`, AHT20)
+## Room sensor (`/api/*`, `roomiot/localapi.py`, AHT20)
 
 | Method | Path | Notes |
 |---|---|---|
@@ -21,11 +21,11 @@ Served by `devserver.py` on port 8080. JSON unless noted. This list follows the 
 | GET | `/api/config` | Configuration |
 | GET | `/api/export` | Export |
 | GET | `/api/time` | Server time |
-| GET | `/api/ac` | AC detection (`acdev.py`) |
+| GET | `/api/ac` | AC detection (`roomiot/acdev.py`) |
 | POST | `/api/*` | 405 |
 | any | paths containing delete / clear / reset / remove / wipe | 403 |
 
-## Sensors (`/hub/drivers`, `driverapi.py`)
+## Sensors (`/hub/drivers`, `roomiot/driverapi.py`)
 
 | Method | Path | Notes |
 |---|---|---|
@@ -38,7 +38,7 @@ Served by `devserver.py` on port 8080. JSON unless noted. This list follows the 
 | POST | `/hub/drivers/<id>/remove` | Archive the driver folder to `drivers/_removed/` |
 | GET | `/hub/drivers/<id>/export?from=&to=&keys=&format=csv\|txt` | Per-sensor export |
 
-## sensord (`sensordapi.py`)
+## sensord (`roomiot/sensordapi.py`)
 
 | Method | Path | Notes |
 |---|---|---|
@@ -61,7 +61,7 @@ Served by `devserver.py` on port 8080. JSON unless noted. This list follows the 
 `/hub/sensors/<id>/export`, `POST /hub/sensors/<id>/archive`, `/hub/sensors/export`, `templates`, `pinmap`, `values`,
 and POST `check`, `test`, `import`, `conflicts`. These come from the older `sensors/<id>.json` definitions.
 
-## Dashboards (`/hub/pages`, `pageapi.py`)
+## Dashboards (`/hub/pages`, `roomiot/pageapi.py`)
 
 | Method | Path | Notes |
 |---|---|---|

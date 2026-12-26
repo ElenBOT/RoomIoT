@@ -5,6 +5,8 @@ import sqlite3
 import tempfile
 import unittest
 
+import os as _os, sys as _sys  # backend modules live in roomiot/
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "roomiot"))
 import detectors
 import pages
 

@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from paths import ROOT as HERE  # project root (roomiot/paths.py)
 SRC = os.path.join(HERE, "sensord")
 TPL_DIR = os.path.join(SRC, "templates")
 DATA = os.environ.get("SENSORD_DATA", os.path.join(HERE, "data", "sensord"))

@@ -2,16 +2,16 @@
 
 t92u: real sensors are defined by drivers/<id>/manifest.json (read-only, in git) merged with
 data/sensor_prefs.json (name / interval / enabled / derived readings) - see drivers.py and
-DRIVER_GUIDE.md. load_all() turns each of them into the definition shape below (source
+docs/driver-guide.md. load_all() turns each of them into the definition shape below (source
 "driver"); they cannot be created, replaced, imported or archived through /hub/sensors.
 The sensors/*.json files below are only used for the legacy output definitions (IR LED,
 RF 433). History of the older design follows.
 
 
-One JSON file per sensor in ``sensors/<id>.json`` (next to devserver.py, NOT under
+One JSON file per sensor in ``sensors/<id>.json`` (the sensors/ folder in the project root, NOT under
 static/). A definition says what the part is, how it is wired (protocol + pins), how
 often it is read, which values it produces, and a small read script (see sensorbox.py
-and SENSORS.md) that turns raw bytes into those values.
+and docs/sensor-definitions-legacy.md) that turns raw bytes into those values.
 
   * ``load_all()`` never fails: built-in definitions (sensordefs_builtin.BUILTINS) are
     used for any built-in file that is missing or unreadable, so the app keeps working
@@ -30,6 +30,7 @@ import hashlib
 import json
 import shutil
 import os
+import paths
 import re
 import threading
 import time
@@ -41,7 +42,7 @@ import sensordefs_builtin as B
 import sensorpipe
 
 SCHEMA_VERSION = 1
-DIR = os.environ.get("HUB_SENSORS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "sensors"))
+DIR = os.environ.get("HUB_SENSORS", os.path.join(paths.ROOT, "sensors"))
 MAX_DEFS = 32
 MAX_VALUES = 8
 MAX_PINS = 8

@@ -10,7 +10,7 @@ POST /hub/drivers/<id>/test-read     ask sensord for one acquire now (its min in
 
 No C is compiled from here; derive(raw) is checked and run by derivepy.py (restricted Python), and
 hardware facts (bus, address, plugin, raw readings) only change by editing drivers/<id>/manifest.json
-on the board (see DRIVER_GUIDE.md).
+on the board (see docs/driver-guide.md).
 """
 import os
 import time
@@ -93,7 +93,7 @@ def payload(sid=None):
         views.append(v)
     return {"ok": True, "now": int(now), "drivers": views, "functions": derivepy.help_list(),
             "sensord": {"running": bool(st.get("running")), "pid": st.get("pid"), "ctx_dir": SB.ctx_dir()},
-            "guide": "DRIVER_GUIDE.md", "warnings": drivers.manifests()[1]}
+            "guide": "docs/driver-guide.md", "warnings": drivers.manifests()[1]}
 
 
 def _apply_sensord():

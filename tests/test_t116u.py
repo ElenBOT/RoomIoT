@@ -114,7 +114,7 @@ class DerivedModalAndValidate(unittest.TestCase):
             self.assertEqual(st, 400, b)
             self.assertIn("raw reading", json.loads(b)["error"])
         import sys
-        sys.path.insert(0, str(ROOT))
+        sys.path.insert(0, str(ROOT / "roomiot"))
         import derivepy
         with self.assertRaises(derivepy.DeriveError):
             derivepy.run_reading('def derive(raw):\n    k = "feels_like"\n    return raw[k]\n',

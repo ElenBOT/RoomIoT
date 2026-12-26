@@ -13,6 +13,7 @@ Rollups store both raw/derived sensor refs and materialized computed refs unifor
 """
 import hashlib
 import os
+import paths
 import sqlite3
 import threading
 import time
@@ -487,7 +488,7 @@ def _compile_expr_cached(expr):
 
 def _load_pages_cached():
     import pages as P
-    path = getattr(P, "PAGES_PATH", None) or os.path.join(os.path.dirname(P.__file__), "data", "pages.json")
+    path = getattr(P, "PAGES_PATH", None) or os.path.join(paths.ROOT, "data", "pages.json")
     try:
         mt = os.path.getmtime(path)
     except OSError:

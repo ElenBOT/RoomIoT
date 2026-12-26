@@ -83,6 +83,8 @@ class SensorsPolish(unittest.TestCase):
 
     def test_legacy_dict_survives_rename(self):
         import sys
+        import os as _os, sys as _sys  # backend modules live in roomiot/
+        _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "roomiot"))
         sys.path.insert(0, str(ROOT))
         import derivepy
         code = 'def derive(raw):\n    return {"feels_like": raw["temp"] + 1}\n'

@@ -5,7 +5,6 @@ require("../static/nav.js");
 const N=globalThis.RoomNav;
 const D=require("../static/derive.js");
 const RS=require("../static/datasrc.js");
-const W=require("../static/pagewiz.js");
 let n=0; const tests=[]; const ok=(name,f)=>tests.push([name,f]);
 ok("derive: arithmetic, precedence, unary minus, aliases, null + /0, errors", ()=>{
   const p=D.parse("aht20.temp - bme.temp*2"); assert.ok(p.ok); assert.deepStrictEqual(p.refs,["temp","bme.temp"]);
@@ -30,26 +29,6 @@ ok("datasrc: derived columns from real + simulated readings, marked, CSV/JSON de
   const sim=await RS.build(["=x"],0,600,{derived:[{key:"=x",expr:"lux*2"}]});
   assert.ok(sim.simulated["=x"] && sim.keys.length===1);   // t92u: no measured lux here → no rows (never filled-in values)
   assert.deepStrictEqual(RS.dedupe([{value:"=p.a"},{value:"hum"},{value:"temp"}]),["temp","hum","=p.a"]);
-});
-ok("wizard: derived readings join the values, keys follow labels, chart type and range round-trip", ()=>{
-  const st=W.blank(); st.name="Diff page";
-  st.derived.push({label:"Temp minus feels",unit:"°C",decimals:1,color:"#112233",expr:"aht20.temp - aht20.feels_like"});
-  st.derived[0].key=W.derivedKey(st.derived[0].label, st.derived, st.derived[0]);
-  assert.strictEqual(st.derived[0].key,"=temp_minus_feels");
-  W.prune(st); assert.ok(st.values.includes("=temp_minus_feels"));
-  assert.strictEqual(W.checkStep(st,2),null);
-  st.charts[0].type="bar"; st.charts[0].range="1d"; st.charts[0].series.push({value:"=temp_minus_feels",color:"#112233"});
-  st.tiles=["=temp_minus_feels"];
-  assert.strictEqual(W.checkStep(st,5),null);
-  const dev=W.toDevice(st,[]);
-  assert.strictEqual(dev.source.kind,"real");
-  assert.deepStrictEqual([dev.layout.charts[0].type,dev.layout.charts[0].range],["bar","1d"]);
-  assert.strictEqual(dev.layout.derived[0].expr,"aht20.temp - aht20.feels_like");
-  const back=W.fromDevice(dev); assert.strictEqual(back.derived[0].key,"=temp_minus_feels"); assert.strictEqual(back.charts[0].type,"bar");
-  st.derived[0].expr="nosuch.x + 1"; assert.strictEqual(W.checkStep(st,2),"er_derived");
-  st.derived[0].expr="temp +"; assert.strictEqual(W.checkStep(st,2),"er_derived");
-  st.charts[0].type="pie"; st.derived[0].expr="temp"; assert.strictEqual(W.checkStep(st,4),"er_series");
-  assert.strictEqual(W.derivedKey("x",[{key:"=x"}],null),"=x_2");
 });
 ok("static files: derive.js before datasrc.js and sensors.js, chart kinds in common.js", ()=>{
   const fs=require("fs"), path=require("path"), rd=f=>fs.readFileSync(path.join(__dirname,"..","static",f),"utf8");

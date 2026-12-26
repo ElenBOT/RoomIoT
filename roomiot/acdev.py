@@ -2,7 +2,7 @@
 """Dev-only local AC detection for the 8081 server (t44u).
 
 Production (8080) still runs its own ac_detect v2 and is NOT touched. For the
-dev UI, devserver.py serves /api/ac from *this* module instead: it pulls the
+dev UI, roomiot/server.py serves /api/ac from *this* module instead: it pulls the
 readings through production's read-only GET /api/history (60 s rows, 2-day
 chunks), keeps them in memory, and runs ./ac_detect.py (v3 = v2 + pull-down
 evidence gate) on them. User-tuned production params (GET /api/config

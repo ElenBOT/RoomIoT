@@ -11,6 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 S = ROOT / "static"
 BASE = "http://127.0.0.1:8080"
+import os as _os, sys as _sys  # backend modules live in roomiot/
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "roomiot"))
 sys.path.insert(0, str(ROOT))
 
 

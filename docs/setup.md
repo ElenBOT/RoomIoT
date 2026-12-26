@@ -89,8 +89,8 @@ Caution: PA6 / PA1 / PG6 are used by the older `ir-panel` stack (IR overlay, `se
 ## 6. Deploy Room IoT (dev-frontend + sensord) as `room-iot.service`
 
 The tree was copied from op0-dht (`~/dev-frontend`, excluding `backup/`, logs, `__pycache__`, sockets). Layout:
-`devserver.py`, `static/`, `sensors/*.json` (definitions), `sensord/` (C sources, templates, `build.sh`),
-`data/sensord/{bin,build}` (prebuilt binaries, same armv7l/trixie libc), `data/ctl.db`, `SENSORS.md` (architecture), `tools/i2ctest.py`.
+`roomiot/server.py`, `static/`, `sensors/*.json` (definitions), `sensord/` (C sources, templates, `build.sh`),
+`data/sensord/{bin,build}` (prebuilt binaries, same armv7l/trixie libc), `data/ctl.db`, `docs/sensor-definitions-legacy.md` (architecture), `tools/i2ctest.py`.
 
 To reproduce on a fresh board: copy that tree to `~/dev-frontend` (rsync/tar), install gcc (section 3) so the dev server can rebuild
 `sensord`/plugins when needed (`ensure_runtime()` does it automatically when sources are newer than the binaries), then install the unit:
@@ -109,7 +109,7 @@ WorkingDirectory=/home/op0/dev-frontend
 Environment=DEV_PORT=8080
 Environment=CTL_NOSCHED=1
 Environment=DEV_UPSTREAM=http://127.0.0.1:8080
-ExecStart=/usr/bin/python3 /home/op0/dev-frontend/devserver.py
+ExecStart=/usr/bin/python3 /home/op0/dev-frontend/roomiot/server.py
 Restart=on-failure
 RestartSec=3
 
@@ -121,7 +121,7 @@ EOF
 
 * `DEV_PORT=8080` — the bind port (default in the code is 8081).
 * `CTL_NOSCHED=1` — the IR-controller scheduler stays off, so the app never emits IR on its own.
-* `DEV_UPSTREAM=http://127.0.0.1:8080` — the app itself. Since t79u `GET /api/*` is answered locally (`localapi.py`, from the sensord history), nothing is proxied any more; the upstream is only used by the AC detector (`acdev.py`), which reads this app's own `/api/history`.
+* `DEV_UPSTREAM=http://127.0.0.1:8080` — the app itself. Since t79u `GET /api/*` is answered locally (`roomiot/localapi.py`, from the sensord history), nothing is proxied any more; the upstream is only used by the AC detector (`roomiot/acdev.py`), which reads this app's own `/api/history`.
 * The app starts `sensord` itself (as op0) and compiles missing plugin builds; both live in the service's cgroup, so `systemctl restart room-iot` restarts everything, and `systemctl stop` stops sensord and plugins too. ctx files: `/dev/shm/sensor_ctx/<id>.json` (`/run` is not writable by op0).
 * Sensors: `aht20`, `aht21`, `bh1750`, `ens160` are real (sections 6b, 6c). The `dht11` definition inherited from op0-dht was archived to `sensors/archive/` (no DHT11 on this board).
 
@@ -144,10 +144,10 @@ ls /dev/shm/sensor_ctx; pgrep -af 'devserver|bin/sensord'; ss -ltn              
 | `bh1750` | BH1750, I2C0 `0x23` | `bh1750_i2c.c`: power on `0x01`, continuous H-res `0x10`; acquire reads 2 bytes, lx = count / 1.2 (re-inits if the read fails) | `lux` |
 | `ens160` | ENS160, I2C0 `0x52` | `ens160_i2c.c`: PART_ID must be 0x0160, OPMODE set to STANDARD (0x02) only if it is not already; acquire writes the AHT21 reading (from `/dev/shm/sensor_ctx/aht21.json`) to TEMP_IN/RH_IN, then reads DATA_STATUS..ECO2 (0x20-0x25) | `eco2`, `tvoc`, `aqi`, `validity` (0 normal, 1 warm-up, 2 initial start-up, 3 invalid) |
 
-* Data path: sensord timer (60 s each) → plugin `acquire()` → `/dev/shm/sensor_ctx/<id>.json` → Python `get()` per reading (`sensorpipe.py`) → `data/sensord/history.db` (table `readings(ts, ref, value)`, 30 days kept). The pages read only that: `/api/current|history|stats|export` (temperature page, `localapi.py`, AHT21) and `/hub/sensors/<id>/series` (Light / Air pages, only buckets that have data). There are **no simulated values or Python fallbacks** for real sensors: no fresh sensord reading = "–" / `disconnected`.
+* Data path: sensord timer (60 s each) → plugin `acquire()` → `/dev/shm/sensor_ctx/<id>.json` → Python `get()` per reading (`roomiot/sensorpipe.py`) → `data/sensord/history.db` (table `readings(ts, ref, value)`, 30 days kept). The pages read only that: `/api/current|history|stats|export` (temperature page, `roomiot/localapi.py`, AHT21) and `/hub/sensors/<id>/series` (Light / Air pages, only buckets that have data). There are **no simulated values or Python fallbacks** for real sensors: no fresh sensord reading = "–" / `disconnected`.
 * The C runtime (`sensord/sensor_rt.c`) retries an I2C read/write up to 5 times (1 ms apart) on `EAGAIN/ENXIO/EBUSY/EREMOTEIO/EIO/ETIMEDOUT`.
 * Self-heating: the ENS160 heater warms the AHT21 on the same module (about +3-4 °C here). Set `offset` in the `aht21` → `temp` reading's `get()` (Sensors page) after comparing with a reference thermometer; `feels_like` follows automatically. The ENS160 compensation intentionally uses the raw AHT21 value.
-* Built-in definitions live in `sensordefs_builtin.py` (written to `sensors/<id>.json` only when the file is missing). The C part comes from `sensorbuild.DEFAULT_TEMPLATE` and is compiled automatically at start if there is no build yet.
+* Built-in definitions live in `roomiot/sensordefs_builtin.py` (written to `sensors/<id>.json` only when the file is missing). The C part comes from `sensorbuild.DEFAULT_TEMPLATE` and is compiled automatically at start if there is no build yet.
 * Rebuild a plugin by hand: `curl -X POST -d '{}' localhost:8080/hub/sensors/<id>/build`, then `.../build/test` (one real read, private ctx dir), then `.../build/activate`.
 * Fresh start of the history (what t79u did): `sudo systemctl stop room-iot; rm -f data/sensord/history.db* data/sensord/ctx_snapshot.json /dev/shm/sensor_ctx/*.json; sudo systemctl start room-iot`.
 * Sampling rate: Home → Sampling rates (saves `sampling.interval_s` in the definition and applies it to sensord at once), or the Sensors page. No rebuild needed.
@@ -168,7 +168,7 @@ ls /dev/shm/sensor_ctx; pgrep -af 'devserver|bin/sensord'; ss -ltn              
 
 ## 6d. Sensor drivers, preferences and derived readings (t92u + t93u, 2026-12-13)
 
-Full guide: [`~/dev-frontend/DRIVER_GUIDE.md`](DRIVER_GUIDE.md) (how a driver works, how to add one, formulas, staleness rules).
+Full guide: [`~/dev-frontend/docs/driver-guide.md`](driver-guide.md) (how a driver works, how to add one, formulas, staleness rules).
 
 * Hardware facts are read-only manifests in git: `drivers/{aht20,aht21,bh1750,ens160}/manifest.json` (chip, bus, address, header pins,
   raw readings with range/accuracy, C plugin path, `depends_on`, default `derive(raw)` in `derived_py`).
@@ -176,10 +176,10 @@ Full guide: [`~/dev-frontend/DRIVER_GUIDE.md`](DRIVER_GUIDE.md) (how a driver wo
   min/max), `enabled`, `derived_py`. Effective config = manifest + prefs (`drivers.effective()`). Old `sensors/<id>.json` files of the four
   built-ins were moved to `sensors/archive/pre-t92u/` and only used once to seed the prefs.
 * Per-sensor derived readings (t93u): one Python function per sensor, `def derive(raw): return {...}` (manifest
-  `derived_py`, user copy in prefs `derived_py`), run by `derivepy.py` (ast checks + restricted builtins + step budget).
+  `derived_py`, user copy in prefs `derived_py`), run by `roomiot/derivepy.py` (ast checks + restricted builtins + step budget).
   Values may be numbers or strings; stored with the same `ts` as the raw sample: numbers in `readings` (unchanged,
   e.g. `aht20.feels_like`), strings in the new `readings_text(ts, ref, text)` table (e.g. `ens160.air_quality`).
-* Cross-sensor formulas on pages (e.g. AHT21 − AHT20) use `mathexpr.py` / `static/derive.js` (one grammar), computed only
+* Cross-sensor formulas on pages (e.g. AHT21 − AHT20) use `roomiot/mathexpr.py` / `static/derive.js` (one grammar), computed only
   at query time, never stored; inputs are paired within `max_skew = max(180 s, 2 × the largest sampling interval)`,
   otherwise the point is null and live tiles show `– · stale: <id>`.
 * APIs (port 8080 only): `GET /hub/drivers[/<id>]`, `PUT /hub/drivers/<id>/prefs`, `POST /hub/drivers/<id>/preview` (`{code}`: runs derive(raw) on the live pool

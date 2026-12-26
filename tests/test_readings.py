@@ -16,6 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parent / "roomiot"))
 os.environ.setdefault("HUB_SENSORS", tempfile.mkdtemp(prefix="t61u-sensors-"))
 os.environ.setdefault("ROOMIOT_PREFS", os.path.join(tempfile.mkdtemp(prefix="t92u-prefs-"), "sensor_prefs.json"))  # t92u: never touch data/sensor_prefs.json
 import sensordefs as S  # noqa: E402
@@ -193,7 +194,7 @@ class Http(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp()
         os.environ.setdefault("CTL_DATA", cls.tmp)
-        import devserver
+        import server as devserver
         cls.ds = devserver
         cls.old = (S.DIR, devserver.UPSTREAM, devreg.PATH, devreg.SETTINGS_PATH)
         S.DIR = os.path.join(cls.tmp, "sensors")

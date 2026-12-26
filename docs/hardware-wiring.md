@@ -51,4 +51,4 @@ Combo board (AHT21 + ENS160): VIN and NT not connected, CS to 3.3 V (I2C mode), 
 - Antenna: 14 cm wire, bent in a meander.
 - RF transmit is not implemented yet.
 
-Real GPIO access from user space needs `libgpiod` and permissions on `/dev/gpiochip*` (see `../SETUP.md` section 5).
+Real GPIO access from user space needs `libgpiod` and permissions on `/dev/gpiochip*` (see `setup.md` section 5).

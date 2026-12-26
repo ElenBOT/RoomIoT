@@ -13,6 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parent / "roomiot"))
 os.environ.setdefault("HUB_SENSORS", tempfile.mkdtemp(prefix="t65u-sensors-"))
 SD_TMP = tempfile.mkdtemp(prefix="t65u-sd-")
 os.environ["SENSORD_DATA"] = SD_TMP           # never the real data/sensord (sensorbuild reads this per call)

@@ -13,6 +13,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "roomiot"))
 
 import computepy  # noqa: E402
 import mathexpr  # noqa: E402
@@ -40,7 +41,7 @@ class NoTraceHookTest(unittest.TestCase):
         self.assertIs(after, probe, "compute() must not swap the thread trace function")
 
     def test_source_has_no_settrace(self):
-        with open(os.path.join(os.path.dirname(HERE), "computepy.py"), encoding="utf-8") as f:
+        with open(os.path.join(os.path.dirname(HERE), "roomiot", "computepy.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertNotIn("sys.settrace(", src)
 

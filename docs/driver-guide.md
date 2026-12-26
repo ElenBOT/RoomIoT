@@ -1,4 +1,4 @@
-# DRIVER_GUIDE.md — adding a sensor to Room IoT (op0-roomiot)
+# docs/driver-guide.md — adding a sensor to Room IoT (op0-roomiot)
 
 For developers and AI agents. The web UI can **not** add hardware: a new sensor is a driver
 folder plus a C plugin, added on the board. The UI (Sensors page) then only changes the
@@ -10,7 +10,7 @@ display name, sampling interval, enabled flag and per-sensor derived readings.
 drivers/<id>/manifest.json ──┐  (read-only hardware facts, in git)
 data/sensor_prefs.json ──────┤  (user prefs: name / interval / enabled / derived; NOT in git)
                              ▼
-                   drivers.py  effective config = manifest + prefs
+                   roomiot/drivers.py  effective config = manifest + prefs
                              │
 sensord/templates/<x>.c ──► sensorbuild (gcc, at service start when the source changed)
                              ▼
@@ -20,19 +20,19 @@ sensord (C, one child process per sensor: startup() once, acquire() every interv
    │  (other plugins may read it: ens160 reads $SENSOR_CTX_DIR/aht21.json for compensation)
    │  /run (a RuntimeDirectory of room-iot.service), not /dev/shm: logind's RemoveIPC wipes op0's /dev/shm files at ssh logout
    ▼
-sensorpipe.Pipe (1 s watcher) → raw readings + the sensor's def derive(raw) -> dict (derivepy.py)
+sensorpipe.Pipe (1 s watcher) → raw readings + the sensor's def derive(raw) -> dict (roomiot/derivepy.py)
    ▼                               all stored with the sample's own ts
 data/sensord/history.db   readings(ts, ref "<id>.<key>", value REAL)       numbers (unchanged)
                           readings_text(ts, ref, text)                     string derived values (t93u)
    ▼
-HTTP API (devserver.py, port 8080):  /api/* (room sensor), /hub/sensors/<id>/{readings,series},
+HTTP API (roomiot/server.py, port 8080):  /api/* (room sensor), /hub/sensors/<id>/{readings,series},
                                      /hub/drivers[/<id>[/prefs|/preview|/test-read]]
    ▼
 Web UI: Home, Temp & Humidity, Light, Air, user pages (page.html: cross-sensor formulas at query time), Sensors
 ```
 
-Key files: `drivers.py` (manifests + prefs), `mathexpr.py` (safe formulas), `sensorpipe.py`,
-`driverapi.py` (`/hub/drivers`), `sensordapi.py` (sensord control, boot), `sensorbuild.py`
+Key files: `roomiot/drivers.py` (manifests + prefs), `roomiot/mathexpr.py` (safe formulas), `roomiot/sensorpipe.py`,
+`roomiot/driverapi.py` (`/hub/drivers`), `roomiot/sensordapi.py` (sensord control, boot), `roomiot/sensorbuild.py`
 (compile), `sensord/` (C runtime; `sensor_api.h` is the plugin API), `static/derive.js`
 (browser formulas + staleness), `static/sensors.js` (Sensors page).
 
@@ -182,7 +182,7 @@ Example (the aht20 / aht21 default - the formula is written out, no helper funct
 Available names: `math.exp` etc. for writing formulas out, plus the shortcuts `apparent_temp(t, rh)`, `dew_point(t, rh)`, `magnus_rh(rh, t_meas, t_real)` (None in → None
 out), `clamp(x, lo, hi)`, `math.*` (sqrt, exp, log, floor, …), and the builtins `round` (None-safe) `abs min max
 int float str bool len sum any all range sorted enumerate zip list dict tuple set isinstance`.
-Checks (`derivepy.py`, before anything runs): exactly one top-level `def derive(raw)` (helpers defs and constants
+Checks (`roomiot/derivepy.py`, before anything runs): exactly one top-level `def derive(raw)` (helpers defs and constants
 allowed); no `import`, `global`, `nonlocal`, `while`, `class`, `with`, `lambda`, `yield`; no name or attribute
 starting with `_` (no dunder access); `eval exec compile open getattr type …` are not reachable; `**` only with a
 constant exponent ≤ 8; no string/list repetition with `*`. At run time a line budget stops runaway loops and
@@ -203,7 +203,7 @@ computed in the browser at query time, never stored. Staleness protection (`stat
 - live tiles: if any sensor's latest sample is older than max_skew (or the samples are further apart),
   the tile shows `–` and `stale: <sensor id>`.
 
-Page formula grammar (identical in `mathexpr.py` and `derive.js`): numbers, names, `+ - * /`, unary `-`,
+Page formula grammar (identical in `roomiot/mathexpr.py` and `derive.js`): numbers, names, `+ - * /`, unary `-`,
 parentheses and the functions `apparent_temp(t, h)`, `dew_point(t, h)`, `magnus_rh(rh, t_meas, t_real)`,
 `abs`, `min`, `max`, `round(x, digits)`, `clamp(x, lo, hi)`, `exp`, `log`, `sqrt`. Anything else
 (attributes, indexing, strings, `**`, comparisons, keywords, `__`) is rejected. A missing input, `/0`
