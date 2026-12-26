@@ -1,0 +1,12 @@
+/* t150u: Manage controllers shell — layout comes from page-editor.css + sensors.css; only small extras here. */
+body[data-page="controllers"] .pe-main.pe-manager{width:auto;align-self:stretch;max-width:none;margin:14px 0;padding:0 14px;box-sizing:border-box;
+  background:transparent;border:0;gap:10px;overflow:hidden;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+@media (max-width:760px){
+  body[data-page="controllers"] .pe-main.pe-manager{overflow-y:auto;overflow-x:hidden;margin:10px 0;padding:0 10px}
+}
+.ct-main .pe-mgr-title .hm-sub{font-size:12px;font-weight:500;color:var(--muted);margin-left:6px}
+.sd-li.is-disabled{opacity:.62}
+.ct-main .sd-kv a{color:var(--accent)}
+.sd-grid-name input#ctName{border-radius:5px}
+.ct-sum{margin:8px 0 0;font-size:0.82rem;color:var(--muted)}
+.hm-badge.st-wired{color:var(--muted)}

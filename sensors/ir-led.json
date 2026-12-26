@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "ir-led",
+  "name": "IR transmitter (AC remote)",
+  "model": "IR LED (dry-run)",
+  "vendor": "",
+  "notes": "Output device. Commands from the AC remote page are only simulated for now (/ctl dry-run): no pin is assigned and no infrared is sent. Fill in the pin once it is decided.",
+  "kind": "output",
+  "device_type": "ir_ac",
+  "mode": "dry_run",
+  "protocol": {
+    "type": "gpio",
+    "carrier_khz": 38
+  },
+  "pins": [
+    {
+      "role": "tx",
+      "gpio": "",
+      "num": null,
+      "dir": "out",
+      "pull": "none"
+    }
+  ],
+  "sampling": {
+    "interval_s": 60,
+    "min_s": 60,
+    "max_s": 3600
+  },
+  "values": [],
+  "script": "# Output device: nothing to read. The IR sender lives in /ctl (dry run).\ndef read(ctx):\n    return {}\n",
+  "test": {
+    "mock": {}
+  },
+  "c": {
+    "source": "custom",
+    "template": "dry_run",
+    "startup": "int startup(void) {\n    log_msg(\"dry run: no hardware touched\");\n    return SENSOR_OK;\n}\n",
+    "acquire": "int acquire(void) {\n    ctx_status(\"dry_run\");\n    return SENSOR_OK;\n}\n",
+    "enabled": false,
+    "align": false,
+    "libs": ""
+  }
+}

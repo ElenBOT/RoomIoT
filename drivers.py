@@ -1,0 +1,664 @@
+"""t92u: driver manifests (read-only, in git) + user preferences (writable, not in git).
+
+    drivers/<id>/manifest.json   hardware facts written by the developer who added the driver:
+                                 model, bus, address, wiring, C plugin, raw readings, sampling
+                                 limits, the default derive(raw) function. Never written by the app.
+    data/sensor_prefs.json       what the web UI may change: display name, sampling interval,
+                                 enabled, derived_py (the sensor's own derive(raw)). Never in git.
+
+Per-sensor derived readings (t93u) are a Python function def derive(raw) -> dict run by
+derivepy.py (checked + restricted); values may be numbers or strings.
+
+effective(id) merges the two. A manifest update (git pull) never clobbers user preferences,
+and a preference can never change what the hardware is (bus, address, plugin, raw keys).
+See DRIVER_GUIDE.md.
+"""
+import copy
+import json
+import os
+import re
+import threading
+
+import derivepy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DIR = os.environ.get("ROOMIOT_DRIVERS", os.path.join(HERE, "drivers"))
+PREFS = os.environ.get("ROOMIOT_PREFS", os.path.join(HERE, "data", "sensor_prefs.json"))
+SCHEMA_VERSION = 1
+ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+CATEGORIES = ("temp_hum", "light", "air_quality", "generic")
+PROTOCOLS = ("i2c", "spi", "uart", "1wire", "gpio", "analog", "kernel")
+DRIVER_KINDS = ("c_plugin",)
+DEVICE_TYPE = {"temp_hum": "temp_hum", "light": "light", "air_quality": "air", "generic": "generic"}
+DEFAULT_PY = "def derive(raw):\n    return {}\n"
+PALETTE = ("#0f766e", "#7c3aed", "#b45309", "#be185d", "#4d7c0f", "#0369a1", "#c2410c", "#2563eb")
+_lock = threading.Lock()
+
+
+class DriverError(ValueError):
+    def __init__(self, msg, field=None):
+        super().__init__(msg)
+        self.field = field
+
+    def as_dict(self):
+        return {"ok": False, "error": str(self), "field": self.field}
+
+
+# ------------------------------------------------------------------ manifests
+def _req(m, k, typ, where):
+    v = m.get(k)
+    if not isinstance(v, typ) or (isinstance(v, str) and not v.strip()):
+        raise DriverError("%s: '%s' is required (%s)" % (where, k, typ.__name__ if isinstance(typ, type) else "/".join(t.__name__ for t in typ)), k)
+    return v
+
+
+def _meta_ok(meta, where):
+    """derived_meta: optional display hints {key: {label?, unit?, digits?, color?}} for keys derive() returns."""
+    if not isinstance(meta, dict):
+        raise DriverError("%s: derived_meta must be an object" % where, "derived_meta")
+    for k, v in meta.items():
+        if not KEY_RE.match(str(k)) or not isinstance(v, dict):
+            raise DriverError("%s: derived_meta.%s must be an object with a valid key" % (where, k), "derived_meta")
+        if not isinstance(v.get("label", ""), str) or len(v.get("label", "")) > 32 or not isinstance(v.get("unit", ""), str) or len(v.get("unit", "")) > 12:
+            raise DriverError("%s: derived_meta.%s: label ≤ 32, unit ≤ 12 characters" % (where, k), "derived_meta")
+        dg = v.get("digits", 2)
+        if isinstance(dg, bool) or not isinstance(dg, int) or not 0 <= dg <= 6:
+            raise DriverError("%s: derived_meta.%s.digits must be 0-6" % (where, k), "derived_meta")
+        if "color" in v and not COLOR_RE.match(str(v["color"])):
+            raise DriverError("%s: derived_meta.%s.color must be #rrggbb" % (where, k), "derived_meta")
+    return meta
+
+
+def validate_manifest(m, did=None):
+    where = "drivers/%s/manifest.json" % (did or (m.get("id") if isinstance(m, dict) else "?"))
+    if not isinstance(m, dict):
+        raise DriverError("%s: not a JSON object" % where)
+    sid = _req(m, "id", str, where)
+    if not ID_RE.match(sid) or (did and sid != did):
+        raise DriverError("%s: id must match the folder name (a-z, 0-9, _)" % where, "id")
+    for k in ("model", "default_name"):
+        _req(m, k, str, where)
+    if m.get("category") not in CATEGORIES:
+        raise DriverError("%s: category must be one of %s" % (where, ", ".join(CATEGORIES)), "category")
+    if m.get("protocol") not in PROTOCOLS:
+        raise DriverError("%s: protocol must be one of %s" % (where, ", ".join(PROTOCOLS)), "protocol")
+    if m["protocol"] == "i2c":
+        if not isinstance(m.get("bus_num"), int) or not re.match(r"^/dev/i2c-\d+$", str(m.get("bus"))):
+            raise DriverError("%s: i2c needs bus (\"/dev/i2c-N\") and bus_num" % where, "bus")
+        if not re.match(r"^0x[0-7][0-9a-fA-F]$", str(m.get("address"))):
+            raise DriverError("%s: i2c address must look like \"0x38\"" % where, "address")
+    if not isinstance(m.get("pins", []), list):
+        raise DriverError("%s: pins must be a list" % where, "pins")
+    s = _req(m, "sampling", dict, where)
+    try:
+        lo, hi, df = int(s["min_s"]), int(s["max_s"]), int(s["default_s"])
+    except (KeyError, TypeError, ValueError):
+        raise DriverError("%s: sampling needs default_s, min_s, max_s (seconds)" % where, "sampling")
+    if not 1 <= lo <= df <= hi <= 86400:
+        raise DriverError("%s: sampling must satisfy 1 ≤ min_s ≤ default_s ≤ max_s ≤ 86400" % where, "sampling")
+    drv = _req(m, "driver", dict, where)
+    if drv.get("kind") not in DRIVER_KINDS:
+        raise DriverError("%s: driver.kind must be one of %s" % (where, ", ".join(DRIVER_KINDS)), "driver")
+    pc = _req(drv, "plugin_c", str, where + " driver")
+    if pc.startswith("/") or ".." in pc.split("/") or not pc.endswith(".c"):
+        raise DriverError("%s: driver.plugin_c must be a relative path to a .c file" % where, "driver")
+    if not isinstance(drv.get("depends_on", []), list):
+        raise DriverError("%s: driver.depends_on must be a list of sensor ids" % where, "driver")
+    rd = _req(m, "readings", list, where)
+    keys = []
+    for i, r in enumerate(rd):
+        if not isinstance(r, dict) or not isinstance(r.get("key"), str) or not KEY_RE.match(r["key"]) or r["key"] in keys:
+            raise DriverError("%s: readings[%d] needs a unique key (a-z, 0-9, _)" % (where, i), "readings")
+        keys.append(r["key"])
+    if not keys:
+        raise DriverError("%s: at least one raw reading" % where, "readings")
+    if "derived_py" in m and not isinstance(m["derived_py"], str):
+        raise DriverError("%s: derived_py must be a string with def derive(raw)" % where, "derived_py")
+    try:
+        derivepy.check(m.get("derived_py") or DEFAULT_PY)
+    except derivepy.DeriveError as e:
+        raise DriverError("%s: derived_py: %s" % (where, e), "derived_py")
+    _meta_ok(m.get("derived_meta") or {}, where)
+    return m
+
+
+_MANIFEST_CACHE = {"sig": None, "val": None}
+
+
+def _manifest_sig():
+    sig = []
+    try:
+        names = sorted(os.listdir(DIR))
+    except OSError:
+        return None
+    for n in names:
+        p = os.path.join(DIR, n, "manifest.json")
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        sig.append((n, st.st_mtime_ns, st.st_size))
+    return tuple(sig)
+
+
+def manifests():
+    """{id: manifest} for every valid drivers/<id>/manifest.json, plus [warnings]."""
+    # t141u-c: cache parsed+validated manifests until a manifest file changes (mtime/size),
+    # so page data requests do not re-parse and re-validate every derive() on each call.
+    sig = _manifest_sig()
+    if sig is not None and _MANIFEST_CACHE["sig"] == sig:
+        out, warns = _MANIFEST_CACHE["val"]
+        return copy.deepcopy(out), list(warns)
+    out, warns = _manifests_uncached()
+    if sig is not None:
+        _MANIFEST_CACHE["sig"] = sig
+        _MANIFEST_CACHE["val"] = (copy.deepcopy(out), list(warns))
+    return out, warns
+
+
+def _manifests_uncached():
+    out, warns = {}, []
+    try:
+        names = sorted(os.listdir(DIR))
+    except OSError:
+        return out, ["drivers/ folder missing"]
+    for n in names:
+        if n.startswith("_"):          # t146u: drivers/_removed/ holds archived (removed) sensor folders
+            continue
+        p = os.path.join(DIR, n, "manifest.json")
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, encoding="utf-8") as f:
+                m = validate_manifest(json.load(f), n)
+            out[n] = m
+        except (OSError, ValueError) as e:
+            warns.append("%s skipped: %s" % (n, e))
+    return out, warns
+
+
+def ids():
+    return sorted(manifests()[0])
+
+
+def manifest(sid):
+    return manifests()[0].get(sid)
+
+
+# ------------------------------------------------------------------ preferences
+def load_prefs():
+    try:
+        with open(PREFS, encoding="utf-8") as f:
+            j = json.load(f)
+        if isinstance(j, dict) and isinstance(j.get("sensors"), dict):
+            return j
+    except (OSError, ValueError):
+        pass
+    return {"schema_version": SCHEMA_VERSION, "sensors": {}}
+
+
+def _write_prefs(p):
+    os.makedirs(os.path.dirname(PREFS), exist_ok=True)
+    tmp = PREFS + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(p, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    if os.path.exists(PREFS):
+        try:
+            os.replace(PREFS, PREFS + ".bak")
+        except OSError:
+            pass
+    os.replace(tmp, PREFS)
+
+
+def seed_prefs(old_defs):
+    """First start after t92u: keep the names / intervals / enabled flags the user had in sensors/<id>.json."""
+    with _lock:
+        if os.path.exists(PREFS):
+            return False
+        p = {"schema_version": SCHEMA_VERSION, "sensors": {}}
+        ms = manifests()[0]
+        for sid, d in (old_defs or {}).items():
+            if sid not in ms or not isinstance(d, dict):
+                continue
+            e = {}
+            if isinstance(d.get("name"), str) and d["name"].strip():
+                e["name"] = d["name"].strip()[:48]
+            iv = (d.get("sampling") or {}).get("interval_s")
+            s = ms[sid]["sampling"]
+            if isinstance(iv, int) and s["min_s"] <= iv <= s["max_s"]:
+                e["sampling"] = {"interval_s": iv}
+            c = d.get("c") or {}
+            if "enabled" in c:
+                e["enabled"] = bool(c["enabled"])
+            p["sensors"][sid] = e
+        _write_prefs(p)
+        return True
+
+
+def effective(sid, ms=None, prefs=None):
+    """Manifest + preferences → the config sensord, sensorpipe and the API use (None if no driver)."""
+    ms = ms if ms is not None else manifests()[0]
+    m = ms.get(sid)
+    if m is None:
+        return None
+    pr = ((prefs if prefs is not None else load_prefs()).get("sensors") or {}).get(sid) or {}
+    s = m["sampling"]
+    iv = (pr.get("sampling") or {}).get("interval_s")
+    if not isinstance(iv, int) or isinstance(iv, bool) or not s["min_s"] <= iv <= s["max_s"]:
+        iv = int(s["default_s"])
+    raw = [dict(r) for r in m["readings"]]
+    default_py = m.get("derived_py") or DEFAULT_PY
+    custom = isinstance(pr.get("derived_py"), str)
+    src, derr = (pr["derived_py"] if custom else default_py), None
+    if custom:
+        try:
+            derivepy.check(src)
+        except derivepy.DeriveError as e:   # e.g. saved before a rule got stricter: keep the default
+            src, derr, custom = default_py, "saved derive(raw) is invalid, the default is used: %s" % e, False
+    items = derived_items_of(sid, pr, src, m, raw)
+    der = items_as_derived(items, m) if isinstance(pr.get("derived_items"), list) else derived_list(sid, src, m, raw)
+    return {"id": sid, "derived_items": items, "derived_items_custom": isinstance(pr.get("derived_items"), list), "name": pr.get("name") or m["default_name"], "model": m["model"], "vendor": m.get("vendor", ""),
+            "category": m["category"], "color": m.get("color") or "#5b6b7a",
+            "sampling": {"interval_s": iv, "min_s": int(s["min_s"]), "max_s": int(s["max_s"]), "default_s": int(s["default_s"])},
+            "enabled": bool(pr.get("enabled", True)), "description": pr["description"] if isinstance(pr.get("description"), str) else (m.get("description") or ""), "order": int(pr["order"]) if isinstance(pr.get("order"), int) and not isinstance(pr.get("order"), bool) else None, "readings": raw, "derived": der,
+            "derived_py": src, "derived_py_default": default_py, "derived_sig": derivepy.SIG,
+            "derived_source": "prefs" if custom else "manifest_default", "derived_error": derr,
+            "depends_on": list(m["driver"].get("depends_on") or []), "manifest": m,
+            "prefs": copy.deepcopy(pr)}
+
+
+def effective_all():
+    ms, _ = manifests()
+    p = load_prefs()
+    effs = [effective(sid, ms, p) for sid in sorted(ms)]
+    effs.sort(key=lambda e: (e["order"] if e.get("order") is not None else 9999, e["id"]))
+    return effs
+
+
+def set_order(order_ids):
+    """Persist sensor display order in data/sensor_prefs.json (t141u)."""
+    if not isinstance(order_ids, list) or not all(isinstance(x, str) for x in order_ids):
+        raise DriverError("order must be a list of sensor ids", "order")
+    ms, _ = manifests()
+    seen = set()
+    clean = []
+    for sid in order_ids:
+        if sid in ms and sid not in seen:
+            clean.append(sid)
+            seen.add(sid)
+    for sid in sorted(ms):
+        if sid not in seen:
+            clean.append(sid)
+    with _lock:
+        p = load_prefs()
+        for idx, sid in enumerate(clean):
+            cur = dict(p["sensors"].get(sid) or {})
+            cur["order"] = idx + 1
+            p["sensors"][sid] = cur
+        save_prefs(p)
+    return effective_all()
+
+
+def update_prefs(sid, patch):
+    """Validate and store a partial preference update {name?, sampling?: {interval_s}, enabled?, derived_py?}.
+    derived_py = null resets to the manifest default. Returns the new effective config."""
+    ms = manifests()[0]
+    m = ms.get(sid)
+    if m is None:
+        raise DriverError("no driver '%s'" % sid, "id")
+    if not isinstance(patch, dict):
+        raise DriverError("body must be a JSON object")
+    bad = set(patch) - {"name", "description", "sampling", "enabled", "order", "derived_py", "derived", "derived_items"}
+    if "derived" in patch and patch["derived"] is not None:
+        raise DriverError("per-sensor formulas were replaced by derived_py (def derive(raw): return {...})", "derived_py")
+    if bad:
+        raise DriverError("only name, description, sampling.interval_s, enabled, derived_py and derived_items can be changed here (%s is hardware - see drivers/%s/manifest.json)"
+                          % (", ".join(sorted(bad)), sid), sorted(bad)[0])
+    with _lock:
+        p = load_prefs()
+        cur = dict(p["sensors"].get(sid) or {})
+        if "name" in patch:
+            nm = patch["name"]
+            if nm is None or (isinstance(nm, str) and not nm.strip()):
+                cur.pop("name", None)
+            elif not isinstance(nm, str) or len(nm.strip()) > 48 or any(ord(c) < 32 for c in nm):
+                raise DriverError("name must be text ≤ 48 characters", "name")
+            else:
+                cur["name"] = nm.strip()
+        if "description" in patch:               # t151u: free-text description shown in Manage sensors "1. General"
+            ds = patch["description"]
+            if ds is None or (isinstance(ds, str) and not ds.strip()):
+                cur.pop("description", None)
+            elif not isinstance(ds, str) or len(ds.strip()) > 200 or any(ord(c) < 32 for c in ds):
+                raise DriverError("description must be text ≤ 200 characters", "description")
+            else:
+                cur["description"] = ds.strip()
+        if "sampling" in patch:
+            s = patch["sampling"]
+            iv = s.get("interval_s") if isinstance(s, dict) else None
+            lo, hi = m["sampling"]["min_s"], m["sampling"]["max_s"]
+            if isinstance(iv, float) and iv.is_integer():
+                iv = int(iv)
+            if not isinstance(iv, int) or isinstance(iv, bool) or not lo <= iv <= hi:
+                raise DriverError("sampling interval must be a whole number of seconds in %d-%d (manifest limits)" % (lo, hi), "interval_s")
+            cur["sampling"] = {"interval_s": iv}
+        if "enabled" in patch:
+            if not isinstance(patch["enabled"], bool):
+                raise DriverError("enabled must be true or false", "enabled")
+            cur["enabled"] = patch["enabled"]
+        if "order" in patch:
+            ov = patch["order"]
+            if ov is None:
+                cur.pop("order", None)
+            elif not isinstance(ov, int) or isinstance(ov, bool):
+                raise DriverError("order must be an integer", "order")
+            else:
+                cur["order"] = ov
+        cur.pop("derived", None)                 # t93u: the old formula rows are gone
+        if "derived_items" in patch:
+            if patch["derived_items"] is None:
+                cur.pop("derived_items", None)
+            else:
+                cur["derived_items"] = validate_items(sid, m, patch["derived_items"])
+        elif "derived_py" in patch:
+            cur.pop("derived_items", None)       # the whole-function editor replaces per-reading items
+        if "derived_py" in patch:
+            code = patch["derived_py"]
+            if code is None:
+                cur.pop("derived_py", None)
+            else:
+                rk = [r["key"] for r in m["readings"]]
+                try:
+                    derivepy.check(code)
+                    raw = _live_raw(sid, rk)
+                    if raw is not None:                     # a trial run on the latest sample
+                        derivepy.run(code, raw, rk)
+                except derivepy.DeriveError as e:
+                    err = DriverError(str(e), "derived_py")
+                    err.line = e.line
+                    raise err
+                cur["derived_py"] = code.replace("\r\n", "\n").rstrip() + "\n"
+        p["sensors"][sid] = cur
+        p["schema_version"] = SCHEMA_VERSION
+        _write_prefs(p)
+    return effective(sid)
+
+
+_KEYS = {}          # (sid, code) → {key: "number" | "text"} seen in derive() output
+_klock = threading.Lock()
+
+
+def _live_raw(sid, raw_keys):
+    """Raw values of the latest pool sample of one sensor ({key: float | None}), None when there is none."""
+    try:
+        from sensorpipe import read_docs
+        doc = read_docs().get(sid)
+    except Exception:  # noqa: BLE001
+        doc = None
+    if not doc or doc.get("status") == "error":
+        return None
+    return raw_values(raw_keys, doc.get("values") or {})
+
+
+def raw_values(raw_keys, values):
+    out = {}
+    for k in raw_keys:
+        v = (values or {}).get(k)
+        out[k] = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    return out
+
+
+def _remember(sid, code, res):
+    with _klock:
+        cur = dict(_KEYS.get((sid, code)) or {})
+        for k, v in res.items():
+            if isinstance(v, str):
+                cur[k] = "text"
+            elif v is not None or k not in cur:
+                cur[k] = cur.get(k) if (v is None and k in cur) else "number"
+        if len(_KEYS) > 64:
+            _KEYS.clear()
+        _KEYS[(sid, code)] = cur
+        return cur
+
+
+def derived_list(sid, code, m, readings=None):
+    """The derived readings derive() produces, with display hints from derived_meta:
+    [{key, label, unit, digits, color, type: number|text}]. Keys come from derive()'s output on the
+    latest sample (cached per code); before any sample, the derived_meta keys are listed."""
+    with _klock:
+        kinds = _KEYS.get((sid, code))
+    if kinds is None:
+        rk = [r["key"] for r in (readings or m["readings"])]
+        raw = _live_raw(sid, rk)
+        kinds = {}
+        if raw is not None:
+            try:
+                kinds = _remember(sid, code, run_default(sid, code, raw, rk, m.get("derived_meta")))
+            except derivepy.DeriveError:
+                kinds = {}
+        if not kinds:
+            kinds = {k: "text" if v.get("type") == "text" else "number" for k, v in (m.get("derived_meta") or {}).items()}
+    meta = m.get("derived_meta") or {}
+    out = []
+    for i, (k, t) in enumerate(kinds.items()):
+        mt = meta.get(k) or {}
+        out.append({"key": k, "label": mt.get("label") or k.replace("_", " ").capitalize(), "unit": "" if t == "text" else mt.get("unit", ""),
+                    "digits": mt.get("digits", 2), "color": (mt.get("color") or PALETTE[i % len(PALETTE)]).lower(), "type": t})
+    return out
+
+
+
+# ------------------------------------------------------------------ t116u: per-reading derived items
+READING_ID_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+NEW_ITEM_PY = "def derive(raw):\n    return None\n"
+
+
+def derived_items_of(sid, pr, src, m, raw=None):
+    """[{key, label, unit, code}] - saved per-reading items, or one item per key of the current derive(raw)."""
+    meta = m.get("derived_meta") or {}
+    saved = pr.get("derived_items")
+    if isinstance(saved, list):
+        out = []
+        for it in saved:
+            if isinstance(it, dict) and isinstance(it.get("key"), str):
+                out.append({"key": it["key"], "label": it.get("label") or "", "unit": it.get("unit") or "",
+                            "code": it.get("code") or NEW_ITEM_PY})
+        return out
+    out = []
+    for d in derived_list(sid, src, m, raw):
+        out.append({"key": d["key"], "label": d["label"], "unit": d["unit"], "code": src})
+    return out
+
+
+def items_as_derived(items, m):
+    meta = m.get("derived_meta") or {}
+    out = []
+    for i, it in enumerate(items):
+        mt = meta.get(it["key"]) or {}
+        unit = it.get("unit") or ""
+        out.append({"key": it["key"], "label": it.get("label") or it["key"].replace("_", " ").capitalize(),
+                    "unit": unit, "digits": mt.get("digits", 2),
+                    "color": (mt.get("color") or PALETTE[i % len(PALETTE)]).lower(),
+                    "type": "text" if mt.get("type") == "text" else "number"})
+    return out
+
+
+def validate_items(sid, m, items):
+    if not isinstance(items, list):
+        raise DriverError("derived_items must be a list of {key, label, unit, code}", "derived_items")
+    if len(items) > derivepy.MAX_KEYS:
+        raise DriverError("at most %d derived readings" % derivepy.MAX_KEYS, "derived_items")
+    rk = [r["key"] for r in m["readings"]]
+    raw = _live_raw(sid, rk)
+    seen, out = set(), []
+    for i, it in enumerate(items):
+        if not isinstance(it, dict):
+            raise DriverError("derived_items[%d] must be an object" % i, "derived_items")
+        k = str(it.get("key") or "").strip()
+        if not READING_ID_RE.match(k) or len(k) > 32:
+            raise DriverError("Reading ID '%s': letters, digits and _ only; cannot start with a digit (≤ 32)" % k, "derived_items")
+        if k in rk:
+            raise DriverError("Reading ID '%s' is a raw reading of this sensor - pick another name" % k, "derived_items")
+        if k in seen:
+            raise DriverError("duplicate Reading ID '%s'" % k, "derived_items")
+        seen.add(k)
+        label, unit, code = it.get("label") or "", it.get("unit") or "", it.get("code")
+        if not isinstance(label, str) or len(label) > 32 or not isinstance(unit, str) or len(unit) > 12:
+            raise DriverError("'%s': label ≤ 32, unit ≤ 12 characters" % k, "derived_items")
+        if not isinstance(code, str):
+            raise DriverError("'%s': code must be a string with def derive(raw)" % k, "derived_items")
+        code = code.replace("\r\n", "\n").rstrip() + "\n"
+        try:
+            derivepy.check_reading(code)
+            if raw is not None:
+                derivepy.run_reading(code, raw, rk, k, seen | {x.get("key") for x in items if isinstance(x, dict)})
+        except derivepy.DeriveError as e:
+            err = DriverError("'%s': %s" % (k, e), "derived_items")
+            err.line = e.line
+            raise err
+        out.append({"key": k, "label": label.strip(), "unit": unit.strip(), "code": code})
+    return out
+
+
+def run_items(eff, raw):
+    """Evaluate per-reading items on raw → ({key: value}, error|None)."""
+    rk = [r["key"] for r in eff["readings"]]
+    items = eff.get("derived_items") or []
+    dk = [it["key"] for it in items]
+    res, errs = {}, []
+    for it in items:
+        try:
+            res[it["key"]] = derivepy.run_reading(it["code"], raw, rk, it["key"], dk)
+        except derivepy.DeriveError as e:
+            res[it["key"]] = None
+            errs.append("%s: %s" % (it["key"], e))
+    return res, ("; ".join(errs) or None)
+
+def derive_sample(eff, values):
+    """Raw values of one sample → (raw {key: float|None}, derived {key: number|str|None}, error|None)."""
+    rk = [r["key"] for r in eff["readings"]]
+    raw = raw_values(rk, values)
+    if eff.get("derived_items_custom"):
+        res, err = run_items(eff, raw)
+        return raw, res, err
+    try:
+        res = run_default(eff["id"], eff["derived_py"], raw, rk, eff["manifest"].get("derived_meta"))
+    except derivepy.DeriveError as e:
+        return raw, {}, str(e)
+    _remember(eff["id"], eff["derived_py"], res)
+    return raw, res, None
+
+
+def run_default(sid, code, raw, rk, meta):
+    """t118u: manifest/prefs derive(raw) may return a dict (old style) or, for a sensor with one
+    derived reading, a single value. Always returns a dict {key: value}."""
+    out = derivepy.run(derivepy.cached(code), raw, rk, allow_scalar=True)
+    if isinstance(out, dict) and "__scalar__" in out:
+        keys = list((meta or {}).keys())
+        if len(keys) != 1:
+            raise derivepy.DeriveError("derive(raw) returned a single value but the sensor has %d derived readings" % len(keys))
+        v = out["__scalar__"]
+        return {keys[0]: None if v is None else derivepy.clean_value(keys[0], v)}
+    return out
+
+
+def compute(eff, values):
+    """Raw + derived values of one sample in one dict (derive() errors → no derived values)."""
+    raw, der, _err = derive_sample(eff, values)
+    return dict(raw, **der)
+
+
+def preview(sid, code, values):
+    """Run a derive(raw) the user is editing on the live raw sample, without saving."""
+    eff = effective(sid)
+    if eff is None:
+        raise DriverError("no driver '%s'" % sid, "id")
+    rk = [r["key"] for r in eff["readings"]]
+    raw = raw_values(rk, values)
+    try:
+        res = derivepy.run(code, raw, rk)
+    except derivepy.DeriveError as e:
+        return {"ok": False, "error": str(e), "line": e.line, "field": "derived_py", "raw": raw}
+    return {"ok": True, "raw": raw, "result": res,
+            "types": {k: ("text" if isinstance(v, str) else "number" if v is not None else "none") for k, v in res.items()}}
+
+
+# ------------------------------------------------------------------ C plugin + legacy shape
+def plugin_path(m):
+    return os.path.join(HERE, m["driver"]["plugin_c"])
+
+
+def c_part(eff):
+    """The {startup, acquire} sections of the driver's C plugin file, in the shape sensorbuild compiles."""
+    m = eff["manifest"]
+    import sensorbuild
+    with open(plugin_path(m), encoding="utf-8") as f:
+        _meta, st, aq = sensorbuild._parse_tpl(f.read())
+    d = m["driver"]
+    return {"source": "custom", "template": d.get("template") or os.path.basename(d["plugin_c"])[:-2],
+            "startup": st, "acquire": aq, "libs": d.get("libs") or "", "enabled": eff["enabled"], "align": bool(d.get("align"))}
+
+
+def to_def(eff):
+    """Effective config → the definition shape the rest of the hub (sensordefs, localapi, devreg, pages) reads."""
+    m = eff["manifest"]
+    vals = []
+    for r in eff["readings"]:
+        rg = r.get("range") or [None, None]
+        vals.append({"key": r["key"], "label": r.get("label") or r["key"], "unit": r.get("unit", ""), "min": rg[0], "max": rg[1],
+                     "decimals": r.get("digits", 1), "color": r.get("color") or "#5b6b7a", "kind": "raw"})
+    for dv in eff["derived"]:
+        vals.append({"key": dv["key"], "label": dv["label"], "unit": dv["unit"], "min": None, "max": None,
+                     "decimals": dv["digits"], "color": dv["color"], "kind": "derived", "expr": "derive(raw)",
+                     "text": dv["type"] == "text"})
+    proto = {"type": m["protocol"]}
+    if m["protocol"] == "i2c":
+        proto.update(bus=m["bus_num"], address=int(m["address"], 16), speed_khz=m.get("speed_khz", 100))
+    try:
+        c = c_part(eff)
+    except OSError:
+        c = None
+    return {"schema_version": 1, "id": eff["id"], "name": eff["name"], "model": eff["model"], "vendor": eff["vendor"],
+            "notes": m.get("summary", ""), "kind": "sensor", "device_type": DEVICE_TYPE.get(eff["category"], "generic"),
+            "mode": "real", "protocol": proto, "pins": [], "sampling": {k: eff["sampling"][k] for k in ("interval_s", "min_s", "max_s")},
+            "values": vals, "script": "", "test": {"mock": {}}, "color": eff["color"], "c": c,
+            "builtin": True, "source": "driver", "script_builtin": False, "driver": True, "enabled": eff["enabled"]}
+
+
+# ------------------------------------------------------------------ t146u: remove (archive) a sensor
+REMOVED_DIR = "_removed"
+
+
+def remove_driver(sid):
+    """Recoverable removal: move drivers/<id>/ to drivers/_removed/<id>-<YYYYmmdd-HHMMSS>/.
+    Readings history (the database) and data/sensor_prefs.json are left untouched, so moving the
+    folder back to drivers/<id>/ restores the sensor with its old name / interval / derived readings.
+    Refuses while another installed sensor depends on it (shared pool)."""
+    import shutil
+    import time as _t
+    if not ID_RE.match(sid or ""):
+        raise DriverError("bad sensor id", "id")
+    with _lock:
+        ms = manifests()[0]
+        if sid not in ms:
+            raise DriverError("no driver '%s'" % sid, "id")
+        users = [o for o, m in ms.items() if o != sid and sid in ((m.get("driver") or {}).get("depends_on") or [])]
+        if users:
+            raise DriverError("%s depends on %s (it reads %s from the shared pool) - remove %s first"
+                              % (", ".join(users), sid, sid, ", ".join(users)), "depends_on")
+        src = os.path.join(DIR, sid)
+        base = os.path.join(DIR, REMOVED_DIR)
+        os.makedirs(base, exist_ok=True)
+        stamp = _t.strftime("%Y%m%d-%H%M%S")
+        dst = os.path.join(base, "%s-%s" % (sid, stamp))
+        n = 1
+        while os.path.exists(dst):
+            n += 1
+            dst = os.path.join(base, "%s-%s-%d" % (sid, stamp, n))
+        shutil.move(src, dst)
+    _MANIFEST_CACHE["sig"] = None
+    return "drivers/" + REMOVED_DIR + "/" + os.path.basename(dst)

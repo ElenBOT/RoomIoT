@@ -1,0 +1,79 @@
+{
+  "format": "roomiot-sensors",
+  "schema_version": 1,
+  "board": "Orange Pi Zero (H2+)",
+  "sensors": [
+    {
+      "schema_version": 1,
+      "id": "ens160-2",
+      "name": "ENS160 air quality",
+      "model": "ENS160",
+      "vendor": "ScioSense",
+      "notes": "",
+      "kind": "sensor",
+      "device_type": "air",
+      "mode": "dry_run",
+      "protocol": {
+        "type": "i2c",
+        "bus": 0,
+        "address": 83,
+        "speed_khz": 100
+      },
+      "pins": [],
+      "sampling": {
+        "interval_s": 60,
+        "min_s": 30,
+        "max_s": 3600
+      },
+      "values": [
+        {
+          "key": "eco2",
+          "label": "eCO₂",
+          "unit": "ppm",
+          "min": 400,
+          "max": 65000,
+          "decimals": 0,
+          "color": "#3b82c4"
+        },
+        {
+          "key": "tvoc",
+          "label": "TVOC",
+          "unit": "ppb",
+          "min": 0,
+          "max": 65000,
+          "decimals": 0,
+          "color": "#0f9d8e"
+        },
+        {
+          "key": "aqi",
+          "label": "AQI",
+          "unit": "",
+          "min": 1,
+          "max": 5,
+          "decimals": 0,
+          "color": "#7c5cbf"
+        }
+      ],
+      "script": "# ENS160: OPMODE 0x10 = 0x02 (standard). DATA_AQI 0x21 (bits 0-2),\n# DATA_TVOC 0x22 (uint16 LE, ppb), DATA_ECO2 0x24 (uint16 LE, ppm).\n\ndef read(ctx):\n    addr = ctx[\"protocol\"][\"address\"]\n    i2c.write(addr, [0x10, 0x02])\n    aqi = bits(i2c.read(addr, 0x21, 1)[0], 0, 3)\n    tvoc = u16le(i2c.read(addr, 0x22, 2))\n    eco2 = u16le(i2c.read(addr, 0x24, 2))\n    return {\"eco2\": eco2, \"tvoc\": tvoc, \"aqi\": aqi}\n",
+      "test": {
+        "mock": {
+          "i2c": {
+            "0x53": {
+              "0x21": [
+                2
+              ],
+              "0x22": [
+                150,
+                0
+              ],
+              "0x24": [
+                88,
+                2
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

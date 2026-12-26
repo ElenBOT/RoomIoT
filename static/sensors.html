@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1" id="vpMeta">
+<script>
+(function(){
+  try{
+    if(!window.__roomDeviceW) window.__roomDeviceW=window.innerWidth||(screen&&screen.width)||390;
+    var q=null;
+    try{ q=new URLSearchParams(location.search).get("desktop"); }catch(e){}
+    var on=(q==="1"||q==="on"||q==="true")?true:(q==="0"||q==="off"||q==="false")?false:(localStorage.getItem("desktopPreview")==="1");
+    if(!on) return;
+    document.documentElement.setAttribute("data-desktop-preview","1");
+    var s=window.__roomDeviceW/1920;
+    if(!(s>0)) s=0.2;
+    if(s>1) s=1;
+    if(s<0.1) s=0.1;
+    s=Math.round(s*1000)/1000;
+    var m=document.getElementById("vpMeta")||document.querySelector('meta[name="viewport"]');
+    if(m) m.setAttribute("content","width=1920, initial-scale="+s+", minimum-scale=0.1, maximum-scale=10, user-scalable=yes");
+  }catch(e){}
+})();
+</script>
+
+<link rel="icon" href="data:,">
+<title>Room IoT — Manage sensors</title>
+<script>
+try{const t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}
+
+</script>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="nav.css">
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="metrics-table.css">
+<link rel="stylesheet" href="page-editor.css">
+<link rel="stylesheet" href="sensors.css">
+<script src="i18n.js"></script>
+<script src="fonts.js"></script>
+<script src="shared-ui.js" defer></script>
+<script src="common.js" defer></script>
+<script src="sensors-client.js" defer></script>
+<script src="derive.js" defer></script>
+<script src="about-help.js" defer></script>
+<script src="sensors.js" defer></script>
+</head>
+<body data-page="sensors" data-page-title="sdTitle">
+<header>
+  <div class="header-bar">
+    <div class="brand" data-i18n="title">Room IoT</div>
+    <div class="sp"></div>
+    <span id="dot" title="connection">●</span>
+    <span class="muted" id="clock"></span>
+    <button type="button" id="themeBtn" title="theme">🌙</button>
+    <select id="langSel">
+      <option value="en">EN</option>
+    </select>
+
+  <nav class="pagenav" aria-label="Pages"><a href="home.html" class="nav-home" data-dev="home" title="Home" aria-label="Home"><svg viewBox="0 0 24 24" class="nav-ic nav-house" aria-hidden="true"><path d="M3.5 10.6 12 3.8l8.5 6.8"></path><path d="M6 9.2V19.5a.5.5 0 0 0 .5.5H10v-5.2h4V20h3.5a.5.5 0 0 0 .5-.5V9.2"></path></svg><span class="nav-tx">Home</span></a><a href="page.html?id=temp-humidity">Temp &amp; Humidity</a><a href="page.html?id=air-quality">Air Quality</a><a href="page.html?id=light">Light</a><a href="page.html?id=aht21-combo">AHT21 Combo</a><a href="ir-ac.html">AC Remote</a></nav>
+  <script src="nav.js"></script>
+  </div>
+</header>
+
+<main class="pe-main pe-manager sd-main" id="sdMain">
+  <!-- t146u: Manage sensors — same 2-pane layout and art as Manage pages (page-editor.html) -->
+  <div class="pe-mgr-head">
+    <h1 class="pe-mgr-title"><span id="sdH">Manage sensors</span> <span class="hm-sub" id="sdSum"></span></h1>
+    <button type="button" class="sm sd-about" id="sdPageAbout" aria-haspopup="dialog">About</button>
+  </div>
+  <div class="sd-warn" id="sdWarn" hidden></div>
+  <div class="pe-split sd-split" id="sdSplit">
+    <aside class="pe-side sd-side" aria-label="Sensors">
+      <div class="pe-side-head"><span>Sensors</span></div>
+      <div class="hm-list sd-list" id="sdList" role="list"></div>
+    </aside>
+    <div class="pe-detail sd-ed" id="sdEd"><p class="hm-hint">Loading sensors…</p></div>
+  </div>
+</main>
+
+<!-- t116u: derived reading Python modal (same look as the Page Editor expression modal) -->
+<div id="sdDerModal" class="pe-modal" role="dialog" aria-modal="true" aria-labelledby="sdDerModalTitle" hidden>
+  <div class="pe-modal-box">
+    <div class="pe-modal-head">
+      <h3 id="sdDerModalTitle">Derived reading</h3>
+      <button type="button" class="sm pe-modal-x" id="sdDerModalClose" aria-label="Close">×</button>
+    </div>
+    <p class="pe-hint">Write a Python function <code>def derive(raw):</code> returning a number, <code>bool</code>, string or <code>None</code>. <code>raw</code> only contains this sensor's raw readings — derived readings cannot be referenced.</p>
+    <div class="pe-expr-meta sd-der-meta">
+      <label>Reading ID <input type="text" id="sdDerId" placeholder="e.g. feels_like" spellcheck="false" title="Letters, digits and _ only; cannot start with a digit"></label>
+      <label>Label <input type="text" id="sdDerLabel" placeholder="e.g. Feels like"></label>
+      <label>Unit <input type="text" id="sdDerUnit" placeholder="optional (e.g. °C, bool)"></label>
+    </div>
+    <div class="pe-expr-insert">
+      <label class="pe-expr-insert-lbl" for="sdDerRawSel">Insert raw reading:</label>
+      <select id="sdDerRawSel" aria-label="Raw reading"></select>
+      <button type="button" id="sdDerInsertBtn" class="sm" title="Insert into code">+</button>
+    </div>
+    <div class="pe-code-wrap" id="sdDerCodeWrap">
+      <div class="pe-code-hi" id="sdDerLineHi" aria-hidden="true" hidden></div>
+      <textarea id="sdDerCode" class="pe-compute-code" rows="9" spellcheck="false" wrap="off" aria-label="derive(raw) Python code"></textarea>
+    </div>
+    <pre id="sdDerOutMsg" class="pe-validate-out" role="status"></pre>
+    <div class="pe-modal-foot">
+      <button type="button" class="sm" id="sdDerValidateBtn">Validate</button>
+      <div class="sp"></div>
+      <button type="button" class="sm" id="sdDerCancelBtn">Cancel</button>
+      <button type="button" class="sm primary" id="sdDerApplyBtn">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- t116u: in-page delete confirmation -->
+<div id="sdConfirmModal" class="pe-modal" role="alertdialog" aria-modal="true" aria-labelledby="sdConfirmTitle" aria-describedby="sdConfirmMsg" hidden>
+  <div class="pe-modal-box pe-confirm-box">
+    <div class="pe-modal-head">
+      <h3 id="sdConfirmTitle">Confirm delete</h3>
+    </div>
+    <p class="pe-confirm-msg" id="sdConfirmMsg"></p>
+    <div class="pe-modal-foot">
+      <button type="button" class="sm" id="sdConfirmCancel">Cancel</button>
+      <button type="button" class="sm pe-confirm-del" id="sdConfirmOk">Delete</button>
+    </div>
+  </div>
+</div>
+<!-- t146u: About / help popup (page and per-section explanations) -->
+<div id="sdAboutModal" class="pe-modal" role="dialog" aria-modal="true" aria-labelledby="sdAboutTitle" hidden>
+  <div class="pe-modal-box sd-about-box">
+    <div class="pe-modal-head">
+      <h3 id="sdAboutTitle">About</h3>
+      <button type="button" class="sm pe-modal-x" id="sdAboutClose" aria-label="Close">×</button>
+    </div>
+    <div class="sd-about-body" id="sdAboutBody"></div>
+    <div class="pe-modal-foot">
+      <button type="button" class="sm" id="sdAboutOk">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- t146u: unsaved changes when leaving -->
+<div id="sdLeaveModal" class="pe-modal" role="alertdialog" aria-modal="true" aria-labelledby="sdLeaveTitle" aria-describedby="sdLeaveMsg" hidden>
+  <div class="pe-modal-box pe-confirm-box">
+    <div class="pe-modal-head">
+      <h3 id="sdLeaveTitle">Unsaved changes</h3>
+    </div>
+    <p class="pe-confirm-msg" id="sdLeaveMsg">This sensor has unsaved changes. Leave and discard them?</p>
+    <div class="pe-modal-foot">
+      <button type="button" class="sm" id="sdLeaveStay">Stay</button>
+      <button type="button" class="sm pe-confirm-del" id="sdLeaveDiscard">Discard</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,439 @@
+/* Shared chrome for the 8081 Room IoT dev frontend.
+   Theme tokens and layout match the original Temp/Moist page. */
+:root{
+  --bg:#f4f6f8; --panel:#ffffff; --ink:#1f2933; --muted:#4b5563; --line:#dfe3e8;
+  --accent:#2563eb; --accent-ink:#ffffff; --temp:#e0663d; --hum:#2f7fd1;
+  --good:#15803d; --bad:#c0392b; --chart-grid:#e2e6ea; --chart-axis:#8b95a1;
+  --chart-label:#3d4753; --danger-bg:#fdecea; --ac-band:rgba(90,169,230,.16);
+  --lamp-band:rgba(232,168,60,.22); --lamp-line:#c99712;
+  --sel-band:rgba(100,108,122,.20); --warn:#d9880a;
+  --lux:#c48a16; --aqi:#7c5cbf; --tvoc:#0f9d8e; --eco2:#3b82c4; --acstate:#2563eb;
+  --feels:#0f766e;
+}
+:root[data-theme="dark"]{
+  --bg:#11151b; --panel:#1a212a; --ink:#e6e9ee; --muted:#c5ced8; --line:#2a323c;
+  --accent:#4b8bff; --accent-ink:#ffffff; --temp:#ef8a63; --hum:#5aa9e6;
+  --good:#43c26b; --bad:#f2635a; --chart-grid:#333c47; --chart-axis:#6b7684;
+  --chart-label:#b7c1cf; --danger-bg:#3a1f1d; --ac-band:rgba(120,180,240,.15);
+  --lamp-band:rgba(232,180,70,.20); --lamp-line:#e8c15a;
+  --sel-band:rgba(150,160,178,.20); --warn:#e0a84a;
+  --lux:#e0c05a; --aqi:#b39be0; --tvoc:#4ecdc0; --eco2:#6eb3e0; --acstate:#4b8bff;
+  --feels:#2dd4bf;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);
+  font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; /* Latin first; the CJK names are only a fallback so user-typed Chinese still renders */
+  display:flex;flex-direction:column}
+header{flex:0 0 auto;display:flex;flex-direction:column;align-items:stretch;gap:8px;
+  flex-wrap:nowrap;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.header-bar{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;min-width:0;width:100%}
+header .brand,.header-bar .brand{font-size:16px;font-weight:700;white-space:nowrap;flex:0 0 auto}
+.header-bar .sp, header .sp{flex:1 1 auto;min-width:4px}
+.header-bar #themeBtn,.header-bar #langSel,.header-bar #panelBtn,.header-bar #dot,.header-bar #clock,
+.header-bar .demo-badge{flex:0 0 auto}
+header .muted{color:var(--muted);font-variant-numeric:tabular-nums}
+#clock{white-space:nowrap}
+select,input,button{font:inherit;color:inherit;background:var(--panel);
+  border:1px solid var(--line);border-radius:7px;padding:5px 8px}
+input[type=number]{width:64px}
+input[type=date]{max-width:100%}
+button{cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.sm{padding:4px 8px;font-size:13px}
+button:disabled{opacity:.5;cursor:default}
+header button, header select{height:30px;box-sizing:border-box;padding:0 9px;
+  font-size:13px;border-radius:7px;flex:0 0 auto}
+header button{display:inline-flex;align-items:center;justify-content:center;line-height:1}
+#themeBtn,#panelBtn{width:32px;padding:0;font-size:16px}
+#panelBtn{font-size:15px;line-height:1;padding:4px 9px}
+
+.pagenav{display:flex;align-items:center;gap:6px;width:100%;min-width:0;
+  overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin;
+  scrollbar-color:var(--line) transparent}
+.pagenav a{
+  flex:0 0 auto;height:30px;padding:0 10px;border:1px solid var(--line);
+  border-radius:7px;background:var(--panel);color:var(--ink);text-decoration:none;
+  font-weight:600;font-size:13px;display:inline-flex;align-items:center;justify-content:center;
+  white-space:nowrap}
+.pagenav a:hover{border-color:var(--accent)}
+.pagenav a.is-active, .pagenav a[aria-current="page"]{
+  background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.pagenav a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* t35u: desktop header is one row — brand, 1×4 nav, spacer, updated chip, controls.
+   The chip is injected after the brand in the DOM (phone layout); order moves it
+   to the right, just left of the status / theme / lang / menu group. */
+@media (min-width:761px){
+  header{flex-direction:row;align-items:center;flex-wrap:nowrap;gap:8px}
+  .header-bar{flex-wrap:nowrap}
+  .header-bar .brand, header .brand{order:1}
+  #errmsg{order:1;flex:0 1 auto;min-width:0;max-width:22ch}
+  .pagenav{order:2;width:auto;flex:0 1 auto;min-width:0;overflow:visible}
+  .header-bar .sp, header .sp{order:3;flex:1 1 auto;min-width:8px}
+  .updated-chip{order:4;flex:0 0 auto;min-width:auto;max-width:none;margin-inline-start:2px}
+  .header-bar #dot, .header-bar #clock, .header-bar #themeBtn,
+  .header-bar #langSel, .header-bar #panelBtn, .header-bar .demo-badge{order:5}
+}
+@media (min-width:761px) and (max-width:1180px){
+  header{padding:8px 10px;gap:6px}
+  .header-bar{gap:6px}
+  .pagenav{gap:4px}
+  .pagenav a{padding:0 8px;font-size:12px}
+  .updated-chip{font-size:11px;padding:2px 7px;max-width:12em;flex:0 0 auto;min-width:auto}
+  /* Clock yields space so the updated chip stays on the row at ~1024 */
+  #clock{display:none}
+
+}
+
+.demo-badge{
+  display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;
+  background:var(--warn);color:#fff;font-size:11px;font-weight:800;
+  letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;flex:0 0 auto}
+.sensor-note{font-size:13px;color:var(--muted);padding:0 2px 0;flex:0 0 auto}
+
+.main{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:1fr 340px;
+  gap:12px;padding:12px;overflow:hidden}
+.content{min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+
+.nowbar{flex:0 0 auto;display:grid;align-items:stretch;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;
+  overflow:hidden}
+.nowbar.cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.nowbar.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.nowbar.cols-4,.nowbar.wide{grid-template-columns:repeat(4,minmax(0,1fr))}
+.nowbar .div{display:none}
+.nowbar-head,.plots-time,#timeDispRow{display:none !important}
+.now{display:flex;flex-direction:column;justify-content:center;gap:3px;
+  padding:14px 18px;min-width:0;background:var(--panel)}
+.now[hidden],#feelsNowCell[hidden]{display:none !important}
+.now .lbl{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.now .big{font-size:34px;font-weight:700;line-height:1;
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px}
+.now .big span{font-size:16px;font-weight:600;color:var(--muted)}
+.now .big .ago{display:none}
+.now.lux .big b{color:var(--lux)}
+.now.tvoc .big b{color:var(--tvoc)}
+.now.eco2 .big b{color:var(--eco2)}
+.now.aqi .big b{color:var(--aqi)}
+.now.temp .big b{color:var(--temp)}
+.now.hum .big b{color:var(--hum)}
+.now.feels .big b{color:var(--feels)}
+.now.ac .big b.on{color:var(--good)}
+.now.ac .big b.off{color:var(--muted)}
+.now .feels-sec{display:none;align-items:baseline;gap:4px;margin-left:2px;
+  font-size:15px;font-weight:650;color:var(--feels);letter-spacing:0;line-height:1}
+.now.temp .big .feels-sec,
+.now.temp .big .feels-sec b,
+.now.temp .big .feels-sec span{color:var(--feels)}
+.now .feels-sec b{font-weight:700;font-size:18px;color:var(--feels)}
+.now .feels-sec .feels-k{font-size:11px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.04em;color:var(--feels);opacity:.9}
+.now.temp .big .feels-sec span{font-size:16px;font-weight:600;opacity:1}
+.updated-chip{display:inline-flex;flex:0 1 auto;min-width:0;max-width:46%;
+  font-size:12px;font-weight:650;color:var(--muted);
+  border:1px solid var(--line);background:var(--bg);border-radius:999px;
+  padding:3px 8px;line-height:1.2;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.now .level{font-size:13px;font-weight:700;margin-top:2px}
+.status-pill{display:inline-flex;align-items:center;gap:6px;margin-top:6px;
+  padding:3px 8px;border-radius:999px;border:1px solid var(--line);
+  font-size:13px;font-weight:700;width:fit-content}
+.status-pill .pip{width:7px;height:7px;border-radius:50%;background:var(--good);flex:0 0 auto}
+.status-pill.warn .pip{background:var(--warn)}
+.status-pill.bad .pip{background:var(--bad)}
+
+.banner{flex:0 0 auto;background:var(--panel);border:1px dashed var(--warn);
+  color:var(--ink);border-radius:10px;padding:8px 12px;font-size:15px;line-height:1.45}
+.banner b{color:var(--warn)}
+
+.actions{display:flex;flex-wrap:wrap;gap:10px;flex:0 0 auto}
+.actions button{min-width:120px;height:40px;font-size:15px;font-weight:700;border-radius:9px}
+.actions button.danger-off{border-color:var(--line)}
+
+.plots{flex:1 1 auto;min-height:0;display:grid;gap:12px}
+.card{min-width:0;min-height:0;background:var(--panel);border:1px solid var(--line);
+  border-radius:12px;padding:10px;display:flex;flex-direction:column}
+.card .ct{flex:0 0 auto;font-size:13px;color:var(--muted);margin-bottom:4px;
+  display:flex;justify-content:space-between;gap:8px;align-items:baseline;
+  flex-wrap:nowrap;min-width:0}
+.card .ct > :first-child{flex:0 1 auto;min-width:0}
+.accap{color:var(--chart-label);font-weight:600;font-variant-numeric:tabular-nums;
+  white-space:nowrap;flex:1 1 auto;min-width:0;text-align:right;overflow-x:auto}
+.accap-stats,.accap-sep{color:var(--chart-label)}
+.accap-tally{color:var(--acstate)}
+#lampCap .accap-tally,.accap-tally.lamp{color:var(--lamp-line)}
+.cwrap{flex:1 1 auto;min-height:0;position:relative}
+.cwrap canvas{position:absolute;inset:0;width:100%;height:100%;display:block;
+  touch-action:none;cursor:crosshair}
+.cwrap canvas.panning{cursor:grabbing}
+
+body[data-charts="1"] .plots{grid-template-columns:1fr;grid-template-rows:1fr}
+body[data-charts="3"][data-layout="ud"] .plots{grid-template-columns:1fr;grid-template-rows:1fr 1fr 0.75fr}
+body[data-charts="3"][data-layout="sbs"] .plots{grid-template-columns:1fr 1fr;grid-template-rows:1fr 0.75fr}
+body[data-charts="3"][data-layout="sbs"] #cardAQI{grid-column:1/-1}
+body[data-charts="3"][data-layout="mix"] .plots{grid-template-columns:1fr;grid-template-rows:1.2fr 0.75fr}
+body[data-charts="3"][data-layout="mix"] #cardTVOC,
+body[data-charts="3"][data-layout="mix"] #cardECO2{display:none}
+body[data-charts="3"][data-layout="mix"] #cardMix{display:flex}
+#cardMix{display:none}
+
+.laysel{display:flex;gap:6px;flex:1}
+.laysel button{width:30px;height:30px;padding:0;flex:0 0 auto;
+  display:inline-flex;align-items:center;justify-content:center}
+.laysel button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.laysel svg{width:17px;height:17px;display:block}
+.laysel svg rect{fill:none;stroke:currentColor;stroke-width:1.7}
+
+.panel{min-height:0;overflow-y:auto;background:transparent;
+  display:flex;flex-direction:column;gap:6px;padding-bottom:2px}
+.grp{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  padding:7px 9px;display:flex;flex-direction:column}
+.grp>h3{margin:0 0 5px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.r{display:flex;gap:6px;align-items:center;margin-bottom:5px}
+.r:last-child{margin-bottom:0}
+.r label{font-size:13px;color:var(--muted);flex:0 0 66px}
+.r input[type=number]{flex:1;min-width:0} .r select{flex:1;min-width:0}
+.r .unit{font-size:13px;color:var(--muted);flex:0 0 auto}
+.r .dash{flex:0 0 auto;color:var(--muted)}
+#rangeBox .r label,.rangebox .r label{flex:0 0 40px}
+#rangeBox input.dt-date,.rangebox input.dt-date{flex:1 1 auto;min-width:0}
+#rangeBox input.dt-t,.rangebox input.dt-t{flex:0 0 42px;width:42px;text-align:center;padding:5px 3px}
+#rangeBox .dash,.rangebox .dash{margin:0 -2px}
+.rangebox{border:1.5px solid var(--line);border-radius:8px;padding:7px;
+  margin-bottom:6px;transition:border-color .15s,box-shadow .15s}
+.rangebox.active{border-color:var(--accent);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent)}
+.r.checks label{flex:1;display:flex;align-items:center;gap:5px;font-size:13px;color:var(--muted)}
+.r.checks label input{flex:0 0 auto}
+.ac-row,.lamp-row{display:flex;align-items:center;gap:4px;flex:1 1 0%;min-width:0}
+.ac-row>label,.lamp-row>label{flex:1 1 0%;min-width:0}
+#lampGear{width:26px;height:26px;padding:0;flex:0 0 auto;border-radius:6px;
+  display:inline-flex;align-items:center;justify-content:center;line-height:1}
+#lampGear svg{width:14px;height:14px;display:block}
+#lampGear:hover{border-color:var(--accent);color:var(--accent)}
+#lampModal{display:none;position:fixed;inset:0;z-index:300;
+  align-items:center;justify-content:center;padding:16px}
+#lampModal.open{display:flex}
+#lampModal .ac-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+#lampModal .ac-box{position:relative;z-index:1;width:min(340px,100%);
+  max-height:min(90dvh,560px);overflow-y:auto;background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;padding:12px 14px;
+  box-shadow:0 16px 48px rgba(0,0,0,.28)}
+#lampModal .ac-head{display:flex;align-items:center;justify-content:space-between;
+  gap:8px;margin-bottom:8px}
+#lampModal .ac-head h3{margin:0;font-size:13px;font-weight:700}
+#lampModalClose{width:28px;height:28px;padding:0;font-size:16px;line-height:1;
+  display:inline-flex;align-items:center;justify-content:center}
+#lampModal .r label{flex:0 0 88px}
+#lampModal .ac-field{margin:0 0 14px;padding:0 0 12px;
+  border-bottom:1px solid var(--line)}
+#lampModal .ac-field:last-of-type{margin-bottom:4px;padding-bottom:0;border-bottom:none}
+#lampModal .ac-field .r{margin-bottom:0}
+#lampModal .ac-field .hint{margin:6px 0 0 0;padding-left:0;line-height:1.4}
+.full{width:100%}
+.split{display:flex;gap:6px} .split>button{flex:1}
+button.okflash{background:var(--good);border-color:var(--good);color:#fff}
+.hint{font-size:13px;color:var(--muted);line-height:1.45}
+#quick,.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%}
+#quick button,.quick button{padding:6px 2px;text-align:center;font-weight:600}
+#quick button.on,.quick button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.chip{display:inline-block;padding:1px 7px;border-radius:6px;border:1px solid var(--line);
+  background:var(--bg);font-variant-numeric:tabular-nums;font-weight:600;margin-right:4px}
+.stats{font-variant-numeric:tabular-nums}
+.stats div{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px solid var(--line)}
+.stats div:last-child{border-bottom:none}
+.stats b{color:var(--ink)}
+.stat-checks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:2px 4px;margin-top:4px;width:100%}
+.stat-checks label{display:flex;align-items:center;gap:3px;margin:0;padding:3px 0;
+  font-size:12px;color:var(--muted);min-width:0;white-space:nowrap}
+.stat-checks label span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.stat-checks input{flex:0 0 auto;margin:0}
+
+.cmdlog{list-style:none;margin:0;padding:0;max-height:280px;overflow:auto}
+.cmdlog li{display:grid;grid-template-columns:1fr auto;gap:2px 8px;
+  padding:7px 2px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.cmdlog li:last-child{border-bottom:none}
+.cmdlog .cmd{font-weight:700}
+.cmdlog .when{color:var(--muted);font-size:13px}
+.cmdlog .src{color:var(--muted);font-size:13px;letter-spacing:0;text-align:right}
+
+#dot{color:var(--muted);font-size:10px}
+#dot.ok{color:var(--good)} #dot.err{color:var(--bad)} #dot.warn{color:#d9880a}
+#backdrop{display:none}
+body[data-panel="closed"] .main{grid-template-columns:1fr}
+body[data-panel="closed"] .panel{display:none}
+
+@media (max-width:760px){
+  header{gap:6px;padding:6px 8px}
+  .header-bar{gap:6px}
+  header .brand,.header-bar .brand{font-size:14px}
+  #clock{font-size:13px}
+  .header-bar .sp, header .sp{min-width:4px}
+  /* phone: keep title+chip+controls on row 1; 2×2 nav is the second row */
+  .header-bar{flex-wrap:wrap}
+  .header-bar .brand, header .brand,
+  .header-bar .sp, header .sp,
+  #errmsg, #dot, #clock, #themeBtn, #langSel, #panelBtn, .demo-badge,
+  .updated-chip{order:unset}
+  /* all four tabs visible in a 2x2 grid; no clipped overflow */
+  .pagenav{display:grid;grid-template-columns:1fr 1fr;gap:6px;overflow:visible;
+    flex:1 1 100%;order:10;width:100%;padding:0;scrollbar-width:none}
+  .pagenav a{width:100%;min-width:0;justify-content:center;padding:0 4px;font-size:12px}
+  #rangeApply{display:none}
+  .main{grid-template-columns:1fr !important;padding:10px;gap:10px}
+  .now .big{font-size:26px}
+  .nowbar.cols-4,.nowbar.wide{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nowbar.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .now{padding:10px 12px}
+  .nowbar.cols-3 .now{padding:10px 8px}
+  .nowbar.cols-3 .now .big{font-size:22px}
+  .nowbar.cols-3 .now .big span{font-size:13px}
+  .now .feels-sec b{font-size:15px}
+  .updated-chip{max-width:42%;font-size:11px;padding:2px 7px}
+  .card .ct{flex-wrap:wrap}
+  .accap{white-space:normal;overflow-x:visible}
+  .stat-checks label{font-size:11px;gap:2px}
+  .panel{position:fixed;top:0;right:0;height:100dvh;width:min(340px,86vw);
+    transform:translateX(103%);transition:transform .22s ease;z-index:200;
+    background:var(--bg);padding:12px;overflow-y:auto;
+    box-shadow:-10px 0 32px rgba(0,0,0,.35);display:flex !important}
+  body:not([data-panel="open"]) .panel{box-shadow:none;visibility:hidden;transition:transform .22s ease,visibility 0s .22s,box-shadow 0s .22s}
+  body[data-panel="open"] .panel{transform:none}
+  body[data-panel="open"] #backdrop{display:block;position:fixed;inset:0;
+    background:rgba(0,0,0,.45);z-index:150}
+  body[data-charts="3"][data-layout="ud"] .plots,
+  body[data-charts="3"][data-layout="sbs"] .plots,
+  body[data-charts="3"][data-layout="mix"] .plots{
+    grid-template-columns:1fr !important;grid-template-rows:1fr 1fr 0.75fr}
+  body[data-charts="3"][data-layout="sbs"] #cardAQI{grid-column:auto}
+}
+
+@media (max-width:420px){
+  #clock{display:none}
+  .demo-badge{padding:0 6px;font-size:11px;letter-spacing:.03em}
+  .nowbar.cols-3 .now .big{font-size:20px}
+  .updated-chip{max-width:48%}
+}
+
+/* Y-axis min/max in Plot setting (matches Temp/Moist fields).
+   Direct labels only — do not pin checkbox labels inside .r.checks
+   (that was shrinking “detect lamp on” to 78px and leaving a gap
+   after the gear). */
+.gp-plotset .r:not(.checks) > label{flex:0 0 78px}
+.gp-plotset .r.checks > label,
+.gp-plotset .ac-row > label,
+.gp-plotset .lamp-row > label{flex:1 1 0%;min-width:0}
+input:disabled{opacity:.55;cursor:default}
+
+/* t27u: 1x4 stats + About modal */
+
+.gp-about{flex:0 0 auto}
+.about-drawer{width:100%;margin-bottom:0}
+.about-drawer .sensor-chip{flex:0 0 auto}
+.about-btn{min-height:32px;padding:0 12px;font-weight:700;font-size:13px}
+.about-drawer .about-btn{flex:1 1 auto;min-width:0}
+.sensor-chip{font-size:12px;font-weight:700;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:3px 9px;line-height:1.2}
+#aboutModal{display:none;position:fixed;inset:0;z-index:300;
+  align-items:center;justify-content:center;padding:16px}
+#aboutModal.open{display:flex}
+#aboutModal .ac-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+#aboutModal .ac-box{position:relative;z-index:1;width:min(400px,100%);
+  max-height:min(90dvh,560px);overflow-y:auto;background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;padding:12px 14px;
+  box-shadow:0 16px 48px rgba(0,0,0,.28)}
+#aboutModal .ac-head{display:flex;align-items:center;justify-content:space-between;
+  gap:8px;margin-bottom:8px}
+#aboutModal .ac-head h3{margin:0;font-size:14px;font-weight:700}
+#aboutModalClose{width:28px;height:28px;padding:0;font-size:16px;line-height:1;
+  display:inline-flex;align-items:center;justify-content:center}
+#aboutModal .about-body{margin:0;font-size:14px;line-height:1.55;color:var(--ink)}
+
+/* t34u: Desktop preview toggle — one full-width row, like other checks */
+#desktopPreviewRow.r.checks{
+  display:flex;width:100%;align-items:stretch;margin-bottom:0;
+}
+#desktopPreviewRow.r.checks > label{
+  flex:1 1 auto;min-width:0;margin:0;width:100%;
+  font-size:13px;gap:5px;
+}
+#desktopPreviewRow.r.checks > label span{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+
+/* t34u: lock the page to a 1920×1080 “monitor” and center it in the
+   (taller) layout viewport so pinch-zoom starts from a fitted desktop
+   frame rather than a stretched phone-tall layout. */
+html[data-desktop-preview="1"]{
+  width:100%;height:100%;min-height:100%;max-height:none;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;
+  background:color-mix(in srgb,var(--ink) 10%,var(--bg));
+  overflow:hidden;
+}
+html[data-desktop-preview="1"] body{
+  width:1920px !important;height:1080px !important;
+  min-height:1080px !important;max-height:1080px !important;
+  flex:0 0 1080px;margin:0;
+  overflow:hidden;
+  box-shadow:0 0 0 1px var(--line),0 16px 48px rgba(0,0,0,.22);
+}
+
+/* t38u: air-quality stability hint (between header and now-bar) */
+.stability-hint{
+  flex:0 0 auto;font-size:12px;font-weight:600;line-height:1.35;
+  padding:6px 12px;border-radius:10px;color:var(--ink);
+  border:1px solid color-mix(in srgb,var(--warn) 42%,var(--line));
+  background:color-mix(in srgb,var(--warn) 12%,var(--panel));
+}
+.stability-hint[hidden]{display:none !important}
+.stability-hint.is-invalid{
+  font-weight:700;
+  border-color:color-mix(in srgb,var(--bad) 55%,var(--line));
+  background:color-mix(in srgb,var(--bad) 16%,var(--panel));
+}
+#simWarmupRow{width:100%;margin-bottom:0}
+#simWarmupRow .full{width:100%}
+@media (max-width:760px){
+  .stability-hint{font-size:12px;padding:6px 10px}
+}
+/* t66u: info toggle (explanations live here, not inline) */
+details.ix{display:inline-block;position:relative;vertical-align:middle;font-weight:400;flex:0 0 auto}
+details.ix>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;box-sizing:border-box;
+  border:1px solid var(--line);border-radius:50%;font:italic 600 11px/1 Georgia,"Times New Roman",serif;color:var(--muted);user-select:none}
+details.ix>summary::-webkit-details-marker{display:none}
+details.ix>summary:hover,details.ix[open]>summary{color:var(--ink);border-color:var(--muted)}
+details.ix>.ix-body{position:absolute;z-index:30;left:0;top:24px;width:min(420px,86vw);box-sizing:border-box;background:var(--panel);color:var(--ink);
+  border:1px solid var(--line);box-shadow:0 6px 24px rgba(0,0,0,.18);padding:8px 10px;font-size:12px;line-height:1.45;text-align:left;white-space:normal;font-style:normal}
+details.ix.ix-r>.ix-body{left:auto;right:0}
+.ix-body p{margin:0 0 6px}.ix-body p:last-child{margin-bottom:0}
+.ix-body pre{margin:4px 0;padding:6px 8px;background:var(--bg);border:1px solid var(--line);font-size:11px;white-space:pre-wrap;max-height:240px;overflow:auto}
+.ix-body b{font-weight:700}
+
+/* t116u: tier badges shared by the Page Editor Metrics table and the Sensors Readings table */
+.pe-tier-pill { display:inline-block; font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; font-weight: 600; text-transform: uppercase; line-height:1.4; }
+.pe-tier-raw { background: #e0f2fe; color: #0369a1; }
+.pe-tier-derived { background: #ccfbf1; color: #0f766e; }
+.pe-tier-computed { background: #ede9fe; color: #6d28d9; }
+.pe-tier-editing { background: rgba(148,163,184,0.22); color: var(--muted, #64748b); text-transform: lowercase; }
+
+/* t133u: Page Editor metric pills (colored dot + metric key), shared with the download modal's chart/axis tree */
+.pe-mchip{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-size:0.78rem}
+.pe-mchip-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+.pe-mchip{padding:1px 6px}
+.pe-mchip-id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.78rem}
+.pe-mchip-id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:12em}
+
+/* t141u: Recompute past data modal (square corners, highlighted primary action) */
+.rcm{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:16px}
+.rcm[hidden]{display:none}
+.rcm-scrim{position:absolute;inset:0;background:rgba(15,23,42,.45)}
+.rcm-box{position:relative;z-index:1;width:min(420px,100%);background:var(--panel,#fff);color:var(--ink,#1f2933);border:1px solid var(--line,#d8dee6);padding:16px 18px;box-shadow:0 12px 32px rgba(0,0,0,.22)}
+.rcm-title{margin:0 0 8px;font-size:15px;font-weight:700}
+.rcm-body{margin:0 0 16px;font-size:13px;line-height:1.45;color:var(--muted,#52606d)}
+.rcm-foot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.rcm-primary{background:var(--accent,#0e7490)!important;color:#fff!important;border-color:var(--accent,#0e7490)!important;font-weight:600}
+.rcm-primary:hover{filter:brightness(1.08)}
+.rcm-primary:focus-visible{outline:2px solid var(--accent,#0e7490);outline-offset:2px}

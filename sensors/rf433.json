@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "rf433",
+  "name": "RF 433 MHz transceiver",
+  "model": "RF 433MHz",
+  "vendor": "",
+  "notes": "Placeholder: no hardware or code yet.",
+  "kind": "output",
+  "device_type": "rf433",
+  "mode": "planned",
+  "protocol": {
+    "type": "gpio"
+  },
+  "pins": [
+    {
+      "role": "tx",
+      "gpio": "",
+      "num": null,
+      "dir": "out",
+      "pull": "none"
+    },
+    {
+      "role": "rx",
+      "gpio": "",
+      "num": null,
+      "dir": "in",
+      "pull": "none"
+    }
+  ],
+  "sampling": {
+    "interval_s": 60,
+    "min_s": 60,
+    "max_s": 3600
+  },
+  "values": [],
+  "script": "# Output device: nothing to read. Planned: no hardware yet.\ndef read(ctx):\n    return {}\n",
+  "test": {
+    "mock": {}
+  },
+  "c": {
+    "source": "custom",
+    "template": "dry_run",
+    "startup": "int startup(void) {\n    log_msg(\"dry run: no hardware touched\");\n    return SENSOR_OK;\n}\n",
+    "acquire": "int acquire(void) {\n    ctx_status(\"dry_run\");\n    return SENSOR_OK;\n}\n",
+    "enabled": false,
+    "align": false,
+    "libs": ""
+  }
+}

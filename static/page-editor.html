@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Room IoT — Manage dashboards</title>
+<script>
+try{const t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}
+</script>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="nav.css">
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="metrics-table.css">
+<link rel="stylesheet" href="page-editor.css">
+<script src="i18n.js"></script>
+<script src="fonts.js"></script>
+<script src="about-help.js" defer></script>
+<script src="shared-ui.js" defer></script>
+<script src="page-editor.js" defer></script>
+</head>
+<body data-page="page-editor">
+<header>
+  <div class="header-bar">
+    <div class="brand">Room IoT</div>
+    <div class="sp"></div>
+    <button type="button" id="themeBtn" title="Toggle theme">🌙</button>
+    <nav class="pagenav" aria-label="Pages"><a href="home.html" class="nav-home" data-dev="home" title="Home" aria-label="Home"><svg viewBox="0 0 24 24" class="nav-ic nav-house" aria-hidden="true"><path d="M3.5 10.6 12 3.8l8.5 6.8"></path><path d="M6 9.2V19.5a.5.5 0 0 0 .5.5H10v-5.2h4V20h3.5a.5.5 0 0 0 .5-.5V9.2"></path></svg><span class="nav-tx">Home</span></a><a href="page.html?id=temp-humidity">Temp &amp; Humidity</a><a href="page.html?id=air-quality">Air Quality</a><a href="page.html?id=light">Light</a><a href="page.html?id=aht21-combo">AHT21 Combo</a><a href="ir-ac.html">AC Remote</a></nav>
+    <script src="nav.js"></script>
+  </div>
+</header>
+
+<main class="pe-main pe-manager">
+  <!-- t116u: Manage pages — 2-pane master/detail like sensors.html -->
+  <div class="pe-mgr-head">
+    <h1 class="pe-mgr-title">Manage dashboards</h1>
+    <button type="button" class="sm sd-about" id="pePageAbout" aria-haspopup="dialog">About</button>
+  </div>
+  <div class="pe-split" id="peSplit">
+    <aside class="pe-side" id="peSide" aria-label="Dashboards">
+      <div class="pe-side-head"><span>Dashboards</span><button type="button" id="peAddPageBtn" class="sm" title="Add dashboard">+ Add dashboard</button></div>
+      <div class="pe-plist" id="pePageList" role="list"></div>
+    </aside>
+    <div class="pe-detail" id="peDetail">
+  <div class="pe-head">
+    <div>
+      <h1 id="peHeading">Edit dashboard</h1>
+      <p class="pe-sub sd-model" id="peHeadSub"></p>
+    </div>
+    <div class="pe-actions">
+      <a class="sm navbtn" href="home.html">Back to Home</a>
+      <a class="sm navbtn" id="peViewLink" href="page.html?id=temp-humidity">View dashboard</a>
+      <button type="button" id="peDeleteBtn" class="sm danger">Delete dashboard</button>
+      <button type="button" id="peSaveBtn" class="sm primary">Save changes</button>
+      <button type="button" id="peCancelBtn" class="sm" title="Discard unsaved changes">Cancel</button>
+    </div>
+  </div>
+  <div id="peStatus" class="pe-status" role="status"></div>
+
+  <!-- 1. General -->
+  <section class="pe-card" id="peGeneralCard">
+    <div class="pe-card-head">
+      <h2>1. General</h2>
+      <button type="button" class="sm sd-about" data-about="general" aria-haspopup="dialog">About</button>
+    </div>
+    <div class="pe-grid">
+      <label>Dashboard ID <input type="text" id="peId" placeholder="e.g. bedroom-climate" title="Lowercase letters, digits, _ or - (used in the dashboard URL)"></label>
+      <label>Title <input type="text" id="peTitle" placeholder="e.g. Temp &amp; Humidity"></label>
+    </div>
+    <label class="pe-full">Description <input type="text" id="peDesc" placeholder="Short description shown under the title"></label>
+  </section>
+
+  <!-- 2. Metrics & Visibility Table -->
+  <section class="pe-card" id="peMetricsCard">
+    <div class="pe-card-head">
+      <h2>2. Metrics</h2>
+      <div class="pe-add-row">
+        <button type="button" id="peAddMetricBtn" class="sm" title="Add metric">+</button>
+        <button type="button" class="sm sd-about" data-about="metrics" aria-haspopup="dialog">About</button>
+      </div>
+    </div>
+    <p class="pe-hint">
+      Define sensor or computed metrics here, then add them to any plot below. Click <strong>Display</strong> or <strong>Plot</strong> to cycle: <strong>None</strong> → <strong>Always</strong> → <strong>Toggle</strong>. Use unit <code>bool</code> for Highlight rules.
+    </p>
+    <div class="pe-table-wrap">
+      <table class="pe-table" id="peMetricsTable">
+        <thead>
+          <tr>
+            <th class="pe-grip-col" aria-label="Reorder"></th>
+            <th>Metric ID</th>
+            <th>Tier</th>
+            <th>Source / Expression</th>
+            <th>Label &amp; Unit</th>
+            <th>Color</th>
+            <th>Display</th>
+            <th>Plot</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="peMetricsBody"></tbody>
+      </table>
+    </div>
+
+    <!-- t136u: sensors this page depends on, with sampling interval and storage estimate -->
+    <div class="pe-deps" id="peDeps">
+      <h3 class="pe-deps-h">Sensor dependency</h3>
+      <div id="peDepsList" class="pe-deps-list"></div>
+    </div>
+  </section>
+
+  <!-- 3. Charts (Multi-Axis) -->
+  <section class="pe-card" id="peChartsCard">
+    <div class="pe-card-head">
+      <h2>3. Plots</h2>
+      <div class="pe-add-row">
+        <button type="button" id="peAddChartBtn" class="sm">+ Add Plot</button>
+        <button type="button" class="sm sd-about" data-about="plots" aria-haspopup="dialog">About</button>
+      </div>
+    </div>
+    <p class="pe-hint">Each plot has an ID, title, and one or more Y axes. Add metrics from Section 2 to any axis — the same metric can appear on multiple plots (e.g. an individual plot and a merged plot).</p>
+    <div id="peChartsList" class="pe-charts-list"></div>
+  </section>
+
+  <!-- 4. Layouts (Customizable N x M Grid) -->
+  <section class="pe-card" id="peLayoutsCard">
+    <div class="pe-card-head">
+      <h2>4. Layouts</h2>
+      <div class="pe-add-row">
+        <button type="button" id="peAddLayoutBtn" class="sm">+ Add Layout</button>
+        <button type="button" class="sm sd-about" data-about="layouts" aria-haspopup="dialog">About</button>
+      </div>
+    </div>
+    <p class="pe-hint">N×M grids, 1–4 columns × 1–4 rows. Each cols × rows combination can be used once.</p>
+    <div id="peLayoutsList" class="pe-layouts-list"></div>
+  </section>
+
+  <!-- 5. Detectors (page-scoped Python plugins) -->
+  <section class="pe-card" id="peDetectorsCard">
+    <div class="pe-card-head">
+      <h2>5. Detectors (Python .py) for this dashboard</h2>
+      <button type="button" class="sm sd-about" data-about="detectors" aria-haspopup="dialog">About</button>
+    </div>
+    <p class="pe-hint">Detectors uploaded here belong to this dashboard only. They receive this dashboard's mounted metric series,
+      referenced by the Metric IDs above, and enabled ones appear in the dashboard's <strong>Additional Info</strong> sidebar.</p>
+    <div class="pe-mounted">
+      <strong>Mounted Metric IDs:</strong>
+      <span id="peMountedKeys" class="pe-keys"></span>
+    </div>
+    <div id="peDetectorsList" class="pe-det-list"></div>
+    <div class="pe-upload" id="peDetUpload">
+      <strong>Upload Python detector (.py)</strong>
+      <div class="pe-add-row">
+        <input type="file" id="peDetFile" accept=".py">
+        <input type="text" id="peDetId" placeholder="detector id (optional)">
+        <label class="pe-chk"><input type="checkbox" id="peDetEnable" checked> Enable on this dashboard</label>
+      </div>
+      <textarea id="peDetCode" rows="9" spellcheck="false"></textarea>
+      <div class="pe-add-row">
+        <button type="button" id="peDetTemplateBtn" class="sm">Insert template</button>
+        <button type="button" id="peDetTestBtn" class="sm">Test on this dashboard's data</button>
+        <button type="button" id="peDetUploadBtn" class="sm primary">Upload</button>
+        <span class="pe-status" id="peDetMsg" role="status"></span>
+      </div>
+    </div>
+  </section>
+    </div>
+  </div>
+</main>
+
+<datalist id="peUnitSuggestions">
+  <option value="bool"></option>
+  <option value="°C"></option>
+  <option value="%RH"></option>
+  <option value="lx"></option>
+  <option value="ppb"></option>
+  <option value="ppm"></option>
+  <option value="hPa"></option>
+</datalist>
+
+<!-- Unified Metric Source Modal (Sensor tab + Expression tab) -->
+<div id="peMetricModal" class="pe-modal" role="dialog" aria-modal="true" aria-labelledby="peMetricModalTitle" hidden>
+  <div class="pe-modal-box">
+    <div class="pe-modal-head">
+      <h3 id="peMetricModalTitle">Configure Metric</h3>
+      <button type="button" class="sm pe-modal-x" id="peMetricModalClose" aria-label="Close">×</button>
+    </div>
+
+    <div class="pe-modal-tabs" role="tablist">
+      <button type="button" id="peTabSensor" class="pe-tab is-active" role="tab" aria-selected="true" data-tab="sensor">Sensor</button>
+      <button type="button" id="peTabExpr" class="pe-tab" role="tab" aria-selected="false" data-tab="expression">Expression</button>
+    </div>
+
+    <!-- Sensor Tab -->
+    <div id="pePaneSensor" class="pe-tab-pane">
+      <p class="pe-hint">Choose a sensor on the left, then pick one of its raw or derived metrics on the right. Label and unit will be filled automatically.</p>
+      <div class="pe-picker">
+        <div class="pe-picker-pane pe-picker-left">
+          <div class="pe-picker-hd">Sensors</div>
+          <div id="pePickerSensors" class="pe-picker-list"></div>
+        </div>
+        <div class="pe-picker-pane pe-picker-right">
+          <div class="pe-picker-hd" id="pePickerRightHd">Metrics</div>
+          <div id="pePickerMetrics" class="pe-picker-list"></div>
+        </div>
+      </div>
+      <div class="pe-modal-foot">
+        <button type="button" class="sm" id="peSensorModalCancel">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Expression Tab -->
+    <div id="pePaneExpr" class="pe-tab-pane" hidden>
+      <p class="pe-hint">Write a Python function <code>def compute(sensors):</code> returning a number, <code>bool</code>, or string. Only sensor raw/derived metrics are available — referencing other computed metrics is not allowed.</p>
+      <div class="pe-expr-meta">
+        <label>Label <input type="text" id="peExprLabel" placeholder="e.g. Room is hot"></label>
+        <label>Unit <input type="text" id="peExprUnit" list="peUnitSuggestions" placeholder="optional (e.g. °C, bool)"></label>
+      </div>
+      <div class="pe-expr-insert">
+        <label class="pe-expr-insert-lbl" for="peExprSensorSel">Insert metric:</label>
+        <select id="peExprSensorSel" aria-label="Sensor"></select>
+        <select id="peExprMetricSel" aria-label="Sensor metric"></select>
+        <button type="button" id="peExprInsertBtn" class="sm" title="Insert into expression">+</button>
+      </div>
+      <div class="pe-code-wrap" id="peCodeWrap">
+        <div class="pe-code-hi" id="peComputeLineHi" aria-hidden="true" hidden></div>
+        <textarea id="peComputeCode" class="pe-compute-code" rows="8" spellcheck="false" wrap="off"></textarea>
+      </div>
+      <pre id="peComputeMsg" class="pe-validate-out" role="status"></pre>
+      <div class="pe-modal-foot">
+        <button type="button" class="sm" id="peComputeValidateBtn">Validate</button>
+        <div class="sp"></div>
+        <button type="button" class="sm" id="peComputeCancelBtn">Cancel</button>
+        <button type="button" class="sm primary" id="peComputeApplyBtn">Apply</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- t115u: + Add metric popover menu for an axis -->
+<div id="peMetricMenu" class="pe-pop-menu" role="menu" aria-label="Add metric to axis" hidden></div>
+
+<!-- t115u: Axis ticks settings modal -->
+<div id="peAxisModal" class="pe-modal" role="dialog" aria-modal="true" aria-labelledby="peAxisModalTitle" hidden>
+  <div class="pe-modal-box pe-axis-modal-box">
+    <div class="pe-modal-head">
+      <h3 id="peAxisModalTitle">Ticks settings</h3>
+      <button type="button" class="sm pe-modal-x" id="peAxisModalClose" aria-label="Close">×</button>
+    </div>
+    <div class="pe-axis-modal-row">
+      <span class="pe-axis-modal-lbl">Ticks</span>
+      <div class="pe-ticks-seg" role="radiogroup" aria-label="Ticks position">
+        <button type="button" role="radio" data-ticks="left" aria-checked="false">Left</button>
+        <button type="button" role="radio" data-ticks="right" aria-checked="false">Right</button>
+        <button type="button" role="radio" data-ticks="none" aria-checked="false">None</button>
+      </div>
+    </div>
+    <div class="pe-axis-modal-row">
+      <span class="pe-axis-modal-lbl">Y range</span>
+      <span class="pe-y-pair">
+        <span class="pe-inline-lbl">Y</span>
+        <input type="number" step="any" id="peAxisYMin" placeholder="auto" aria-label="Y min" data-field="y-min">
+        <span class="pe-inline-lbl" title="Y max">–</span>
+        <input type="number" step="any" id="peAxisYMax" placeholder="auto" aria-label="Y max" data-field="y-max">
+      </span>
+    </div>
+    <div class="pe-axis-modal-row pe-axis-color-row">
+      <span class="pe-axis-modal-lbl">Text color</span>
+      <input type="color" id="peAxisColor" aria-label="Axis text color" value="#3d4753">
+      <span class="pe-axis-color-val" id="peAxisColorVal">Default</span>
+      <button type="button" class="sm" id="peAxisColorReset">Default</button>
+    </div>
+    <div class="pe-modal-foot">
+      <button type="button" class="sm primary" id="peAxisModalDone">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- t150u: About / help popup (same as Manage sensors) -->
+<div id="peAboutModal" class="pe-modal" role="dialog" aria-modal="true" aria-labelledby="peAboutTitle" hidden>
+  <div class="pe-modal-box sd-about-box">
+    <div class="pe-modal-head">
+      <h3 id="peAboutTitle">About dashboards</h3>
+      <button type="button" class="sm pe-modal-x" id="peAboutClose" aria-label="Close">×</button>
+    </div>
+    <div class="sd-about-body" id="peAboutBody">
+    </div>
+    <div class="pe-modal-foot">
+      <button type="button" class="sm" id="peAboutOk">Close</button>
+    </div>
+  </div>
+</div>
+<!-- t115u: in-page delete confirmation -->
+<div id="peConfirmModal" class="pe-modal" role="alertdialog" aria-modal="true" aria-labelledby="peConfirmTitle" aria-describedby="peConfirmMsg" hidden>
+  <div class="pe-modal-box pe-confirm-box">
+    <div class="pe-modal-head">
+      <h3 id="peConfirmTitle">Confirm delete</h3>
+    </div>
+    <p class="pe-confirm-msg" id="peConfirmMsg"></p>
+    <div class="pe-modal-foot">
+      <button type="button" class="sm" id="peConfirmCancel">Cancel</button>
+      <button type="button" class="sm pe-confirm-del" id="peConfirmOk">Delete</button>
+    </div>
+  </div>
+</div>
+<!-- t146u: unsaved changes when leaving -->
+<div id="peLeaveModal" class="pe-modal" role="alertdialog" aria-modal="true" aria-labelledby="peLeaveTitle" aria-describedby="peLeaveMsg" hidden>
+  <div class="pe-modal-box pe-confirm-box">
+    <div class="pe-modal-head">
+      <h3 id="peLeaveTitle">Unsaved changes</h3>
+    </div>
+    <p class="pe-confirm-msg" id="peLeaveMsg">This page has unsaved changes. Leave and discard them?</p>
+    <div class="pe-modal-foot">
+      <button type="button" class="sm" id="peLeaveStay">Stay</button>
+      <button type="button" class="sm pe-confirm-del" id="peLeaveDiscard">Discard</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

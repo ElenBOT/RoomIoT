@@ -1,0 +1,245 @@
+"""t92u: HTTP routes for the manifest-driven sensors (the Sensors page).
+
+GET  /hub/drivers                    every driver: manifest + effective prefs + live pool doc + sensord runtime + status
+GET  /hub/drivers/<id>               one of them
+PUT  /hub/drivers/<id>/prefs         {name?, sampling?: {interval_s}, enabled?, derived_py?: "def derive(raw): ..." | null}
+                                     → stored in data/sensor_prefs.json; sensord picks up interval / enabled at once
+POST /hub/drivers/<id>/preview       {code} → run def derive(raw) on the LIVE raw reading → {raw, result}
+                                     (/dev/shm/sensor_ctx/<id>.json); nothing is saved
+POST /hub/drivers/<id>/test-read     ask sensord for one acquire now (its min interval applies)
+
+No C is compiled from here; derive(raw) is checked and run by derivepy.py (restricted Python), and
+hardware facts (bus, address, plugin, raw readings) only change by editing drivers/<id>/manifest.json
+on the board (see DRIVER_GUIDE.md).
+"""
+import os
+import time
+import urllib.parse
+
+import drivers
+import derivepy
+import sensorbuild as SB
+
+
+def _pipe():
+    import sensordefs as S
+    return S.PIPE
+
+
+def _runtime_by_id():
+    st = SB.sensord_cmd("status")
+    return st, {x.get("id"): x for x in (st.get("sensors") or [])}
+
+
+def view(eff, runtime=None, sensord_running=None, now=None):
+    now = now or time.time()
+    import hubinfo
+    sid = eff["id"]
+    m = eff["manifest"]
+    p = _pipe()
+    doc = None
+    if p is not None:
+        doc = p.raw_doc(sid)
+    else:
+        from sensorpipe import read_docs
+        doc = read_docs().get(sid)
+    computed = {}
+    if p is not None:
+        with p.lock:
+            for k in [r["key"] for r in eff["readings"]] + [d["key"] for d in eff["derived"]]:
+                c = p.cache.get("%s.%s" % (sid, k))
+                if c is not None:
+                    computed[k] = {"value": c.get("value") if c.get("text") is None else c.get("text"),
+                                   "ts": c.get("ts"), "error": c.get("error"), "type": "text" if c.get("text") is not None else "number"}
+    live = None
+    if doc:
+        ts = doc.get("ts")
+        live = {"ts": ts, "age_s": max(0, int(now - float(ts))) if ts else None, "status": doc.get("status"),
+                "seq": doc.get("seq"), "error": doc.get("error") or None, "values": doc.get("values") or {},
+                "raw": doc.get("raw"), "pool_file": os.path.join(SB.ctx_dir(), sid + ".json")}
+    st = hubinfo.sensor_status(sid, now)
+    status = "disabled" if not eff["enabled"] else st.get("status")
+    b = SB.build_status(sid)
+    out = {k: eff[k] for k in ("id", "name", "model", "vendor", "category", "color", "sampling", "enabled", "description", "order", "readings",
+                                "derived", "derived_items", "derived_py", "derived_py_default", "derived_sig",
+                                "derived_source", "derived_error", "depends_on")}
+    out.update(manifest=m, live=live, computed=computed, status=status, status_detail=st,
+               runtime=runtime, sensord_running=sensord_running,
+               build={"current": b.get("current"), "log_tail": (b.get("log_tail") or [])[-12:]},
+               plugin_c=m["driver"]["plugin_c"], plugin_exists=os.path.isfile(drivers.plugin_path(m)),
+               prefs=eff["prefs"],
+               api={"prefs": "/hub/drivers/%s/prefs" % sid, "preview": "/hub/drivers/%s/preview" % sid,
+                    "readings": "/hub/sensors/%s/readings" % sid})
+    return out
+
+
+def payload(sid=None):
+    import pages as _pages
+    st, rt = _runtime_by_id()
+    effs = drivers.effective_all()
+    st_stats = _pages.storage_stats()
+    users = {}
+    for e in effs:
+        for dep in e["depends_on"]:
+            users.setdefault(dep, []).append(e["id"])
+    now = time.time()
+    views = []
+    for e in effs:
+        if sid and e["id"] != sid:
+            continue
+        v = view(e, rt.get(e["id"]), bool(st.get("running")), now)
+        v["used_by"] = users.get(e["id"], [])
+        v["storage"] = _pages.sensor_storage_estimate(e, st=st_stats)
+        views.append(v)
+    return {"ok": True, "now": int(now), "drivers": views, "functions": derivepy.help_list(),
+            "sensord": {"running": bool(st.get("running")), "pid": st.get("pid"), "ctx_dir": SB.ctx_dir()},
+            "guide": "DRIVER_GUIDE.md", "warnings": drivers.manifests()[1]}
+
+
+def _apply_sensord():
+    import sensordapi
+    return sensordapi.reload_sensord()
+
+
+def handle(h, path, m):
+    """/hub/drivers… → True when handled."""
+    parts = [p for p in path.split("/") if p][2:]      # after /hub/drivers
+    try:
+        if not parts:
+            if m in ("GET", "HEAD"):
+                return h._j(200, payload())
+            return h._j(405, {"ok": False, "error": "GET"})
+        if parts == ["order"]:
+            if m != "PUT":
+                return h._j(405, {"ok": False, "error": "PUT"})
+            body = h._body(16 * 1024)
+            order = body.get("order") if isinstance(body, dict) else None
+            drivers.set_order(order)
+            return h._j(200, payload())
+        sid = parts[0]
+        if not drivers.ID_RE.match(sid) or drivers.manifest(sid) is None:
+            return h._j(404, {"ok": False, "error": "no driver '%s' (drivers/%s/manifest.json)" % (sid, sid)})
+        sub = parts[1] if len(parts) > 1 else None
+        if len(parts) > 2:
+            return h._j(404, {"ok": False, "error": "not found"})
+        if sub is None:
+            if m in ("GET", "HEAD"):
+                j = payload(sid)
+                return h._j(200, dict(j, driver=j["drivers"][0]))
+            return h._j(405, {"ok": False, "error": "GET"})
+        if sub == "remove":
+            # t146u: recoverable removal - archive drivers/<id>/ into drivers/_removed/, keep history + prefs
+            if m != "POST":
+                return h._j(405, {"ok": False, "error": "POST"})
+            archived = drivers.remove_driver(sid)
+            r = _apply_sensord()          # sensord re-reads its config: the removed plugin is stopped
+            try:
+                import sensordefs as S
+                S.sim_cache_clear(sid)
+            except Exception:  # noqa: BLE001
+                pass
+            return h._j(200, {"ok": True, "removed": sid, "archived": archived, "sensord": r,
+                              "note": "readings history kept; restore by moving the archived folder back to drivers/%s/" % sid})
+        if sub == "prefs":
+            if m in ("GET", "HEAD"):
+                e = drivers.effective(sid)
+                return h._j(200, {"ok": True, "prefs": e["prefs"], "effective": {k: e[k] for k in ("name", "sampling", "enabled", "derived", "derived_py", "derived_source", "derived_error")}})
+            if m != "PUT":
+                return h._j(405, {"ok": False, "error": "GET or PUT"})
+            body = h._body(32 * 1024)
+            if isinstance(body, dict) and body.get("enabled") is False:
+                deps = [e["id"] for e in drivers.effective_all() if e["enabled"] and sid in e["depends_on"] and e["id"] != sid]
+                if deps:
+                    return h._j(400, {"ok": False, "field": "enabled",
+                                      "error": "%s depends on %s (it reads %s from the shared pool) - disable %s first" %
+                                      (", ".join(deps), sid, sid, ", ".join(deps))})
+            e = drivers.update_prefs(sid, body)
+            r = _apply_sensord() if ("sampling" in body or "enabled" in body) else {}
+            if "sampling" in body:
+                import sensordefs as S
+                S.sim_cache_clear(sid)
+            return h._j(200, {"ok": True, "effective": {k: e[k] for k in ("name", "sampling", "enabled", "derived", "derived_py", "derived_source", "derived_error")},
+                              "sensord": r, "note": "derive(raw) runs from the next sample on" if "derived_py" in body else None})
+        if sub == "preview":
+            if m != "POST":
+                return h._j(405, {"ok": False, "error": "POST"})
+            body = h._body(16 * 1024)
+            if not isinstance(body, dict) or not isinstance(body.get("code"), str):
+                return h._j(400, {"ok": False, "error": "body must be {\"code\": \"def derive(raw): ...\"}", "field": "derived_py"})
+            from sensorpipe import read_docs
+            doc = read_docs().get(sid) or {}
+            raw = {} if doc.get("status") == "error" else (doc.get("values") or {})
+            r = drivers.preview(sid, body["code"], raw)
+            r.update(sample_ts=doc.get("ts"), sample_status=doc.get("status"),
+                     pool_file=os.path.join(SB.ctx_dir(), sid + ".json"))
+            return h._j(200 if r["ok"] else 400, r)
+        if sub == "validate-derive":
+            # t116u: validate ONE derived reading's def derive(raw) on the CURRENT live raw values
+            if m != "POST":
+                return h._j(405, {"ok": False, "error": "POST"})
+            body = h._body(16 * 1024)
+            if not isinstance(body, dict) or not isinstance(body.get("code"), str):
+                return h._j(400, {"ok": False, "error": "body must be {\"code\": \"def derive(raw): ...\", \"key\": \"...\"}"})
+            eff = drivers.effective(sid)
+            rk = [r["key"] for r in eff["readings"]]
+            dk = [d["key"] for d in eff["derived"]]
+            key = str(body.get("key") or "").strip() or "derived"
+            from sensorpipe import read_docs
+            doc = read_docs().get(sid) or {}
+            vals = {} if doc.get("status") == "error" else (doc.get("values") or {})
+            raw = drivers.raw_values(rk, vals)
+            base = {"raw": raw, "raw_keys": rk, "key": key, "sample_ts": doc.get("ts"), "sample_status": doc.get("status"),
+                    "pool_file": os.path.join(SB.ctx_dir(), sid + ".json")}
+            if not derivepy.READING_ID_RE.match(key):
+                return h._j(400, dict(base, ok=False, field="key", lineno=None,
+                                      error="Reading ID '%s': letters, digits and _ only; cannot start with a digit" % key))
+            if key in rk:
+                return h._j(400, dict(base, ok=False, field="key", lineno=None,
+                                      error="Reading ID '%s' is a raw reading of this sensor - pick another name" % key))
+            try:
+                val = derivepy.run_reading(body["code"], raw, rk, key, dk)
+            except derivepy.DeriveError as e:
+                return h._j(400, dict(base, ok=False, error=str(e), lineno=e.line, offset=getattr(e, "offset", None),
+                                      field="derived_items"))
+            if isinstance(val, bool):
+                fmt = "True" if val else "False"
+            elif val is None:
+                fmt = "None"
+            elif isinstance(val, str):
+                fmt = repr(val)
+            else:
+                fmt = str(val)
+            return h._j(200, dict(base, ok=True, result=val, formatted_result=fmt,
+                                  type="bool" if isinstance(val, bool) else "text" if isinstance(val, str) else "none" if val is None else "number"))
+        if sub == "export":
+            if m not in ("GET", "HEAD"):
+                return h._j(405, {"ok": False, "error": "GET"})
+            import pages as _pages
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(h.path).query)
+            eff = drivers.effective(sid)
+            frm = int(float(q["from"][0])) if q.get("from") else None
+            to = int(float(q["to"][0])) if q.get("to") else None
+            keys = [k.strip() for k in (q.get("keys") or [""])[0].split(",") if k.strip()] or None
+            fmt = ((q.get("format") or ["csv"])[0] or "csv").lower()
+            if fmt == "txt":
+                data = _pages.export_sensor_txt(eff, frm=frm, to=to, keys=keys)
+                ctype = "text/plain; charset=utf-8"
+                ext = "txt"
+            else:
+                data = _pages.export_sensor_csv(eff, frm=frm, to=to, keys=keys)
+                ctype = "text/csv; charset=utf-8"
+                ext = "csv"
+            fn = "%s_export.%s" % (sid, ext)
+            return h._send(200, data, ctype, {"Content-Disposition": 'attachment; filename="%s"' % fn})
+        if sub == "test-read":
+            if m != "POST":
+                return h._j(405, {"ok": False, "error": "POST"})
+            import sensordapi
+            if sensordapi.proxied(h):
+                return h._j(403, {"ok": False, "error": "only answered on the port directly"})
+            return h._j(200, SB.sensord_cmd("acquire %s" % sid))
+        return h._j(404, {"ok": False, "error": "not found"})
+    except drivers.DriverError as e:
+        return h._j(400, dict(e.as_dict(), line=getattr(e, "line", None)))
+    except ValueError as e:
+        return h._j(400, {"ok": False, "error": str(e)[:300]})

@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "id": "bh1750",
+  "model": "BH1750",
+  "vendor": "ROHM",
+  "default_name": "BH1750 light sensor",
+  "category": "light",
+  "color": "#0369a1",
+  "summary": "BH1750 ambient light sensor on I2C0 (ADDR pin low → 0x23), wired in parallel with the AHT21+ENS160 module.",
+  "protocol": "i2c",
+  "bus": "/dev/i2c-0",
+  "bus_num": 0,
+  "speed_khz": 100,
+  "address": "0x23",
+  "address_fixed": false,
+  "overlay": "i2c0",
+  "pins": [
+    {
+      "header_pin": 1,
+      "gpio": null,
+      "signal": "3V3",
+      "wire": "VCC of the BH1750 module"
+    },
+    {
+      "header_pin": 6,
+      "gpio": null,
+      "signal": "GND",
+      "wire": "GND of the BH1750 module (pin 9 / 14 / 20 / 25 are also GND)"
+    },
+    {
+      "header_pin": 5,
+      "gpio": "PA11",
+      "signal": "SCL",
+      "bus_fn": "TWI0_SCK (I2C0 SCL) → SCL; shares I2C0 with the AHT21+ENS160 combo board"
+    },
+    {
+      "header_pin": 3,
+      "gpio": "PA12",
+      "signal": "SDA",
+      "bus_fn": "TWI0_SDA (I2C0 SDA) → SDA; shares I2C0 with the AHT21+ENS160 combo board"
+    },
+    {
+      "header_pin": 6,
+      "gpio": null,
+      "signal": "ADD",
+      "wire": "ADD pin of the module → GND (address 0x23)"
+    }
+  ],
+  "supply_v": 3.3,
+  "sampling": {
+    "default_s": 60,
+    "min_s": 30,
+    "max_s": 3600
+  },
+  "driver": {
+    "kind": "c_plugin",
+    "plugin_c": "sensord/templates/bh1750_i2c.c",
+    "template": "bh1750_i2c",
+    "align": false,
+    "libs": "",
+    "depends_on": [],
+    "pool_file": "/run/sensor_ctx/bh1750.json",
+    "runs_in": "sensord"
+  },
+  "readings": [
+    {
+      "key": "lux",
+      "label": "Illuminance",
+      "unit": "lx",
+      "digits": 0,
+      "range": [
+        0,
+        65535
+      ],
+      "accuracy": "±20 % (measurement accuracy 1.2 typ. ratio)",
+      "resolution": "1 lx (H-resolution mode)",
+      "color": "#c48a16",
+      "notes": "Raw count / 1.2 = lux. Spectral response close to the human eye."
+    }
+  ],
+  "derived_py": "def derive(raw):\n    return {}\n",
+  "derived_meta": {},
+  "notes": [
+    "Shares I2C0 with the AHT21 (0x38) and the ENS160 (0x52).",
+    "Keep it out of direct lamp glare for a room-level reading."
+  ],
+  "datasheet_notes": [
+    "Power on (0x01), then one-time or continuous H-resolution mode (0x20 / 0x10); conversion ≈ 120-180 ms.",
+    "Result: 2 bytes big-endian; lux = value / 1.2."
+  ]
+}

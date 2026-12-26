@@ -1,0 +1,59 @@
+{
+  "format": "roomiot-sensors",
+  "schema_version": 1,
+  "board": "Orange Pi Zero (H2+)",
+  "sensors": [
+    {
+      "schema_version": 1,
+      "id": "mhz19",
+      "name": "MH-Z19 CO₂",
+      "model": "MH-Z19B",
+      "vendor": "Winsen",
+      "notes": "UART 9600 8N1. Send the command FF 01 86 00 00 00 00 00 79; the reply is 9 bytes.",
+      "kind": "sensor",
+      "device_type": "generic",
+      "mode": "dry_run",
+      "protocol": {
+        "type": "uart",
+        "port": "ttyS1",
+        "baud": 9600,
+        "format": "8N1"
+      },
+      "pins": [],
+      "sampling": {
+        "interval_s": 60,
+        "min_s": 30,
+        "max_s": 3600
+      },
+      "values": [
+        {
+          "key": "co2",
+          "label": "CO₂",
+          "unit": "ppm",
+          "min": 0,
+          "max": 5000,
+          "decimals": 0,
+          "color": "#3b82c4"
+        }
+      ],
+      "script": "# MH-Z19: send the read command, reply = FF 86 HI LO .. .. .. .. CHK\n\ndef read(ctx):\n    uart.write([0xFF, 0x01, 0x86, 0, 0, 0, 0, 0, 0x79])\n    r = uart.read(9)\n    if len(r) < 9 or r[0] != 0xFF or r[1] != 0x86:\n        fail(\"bad reply\")\n    if (0xFF - (sum(r[1:8]) & 0xFF) + 1) & 0xFF != r[8]:\n        fail(\"checksum mismatch\")\n    return {\"co2\": u16be(r, 2)}\n",
+      "test": {
+        "mock": {
+          "uart": {
+            "rx": [
+              255,
+              134,
+              2,
+              88,
+              0,
+              0,
+              0,
+              0,
+              32
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

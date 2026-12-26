@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1" id="vpMeta">
+<script>
+(function(){
+  try{
+    if(!window.__roomDeviceW) window.__roomDeviceW=window.innerWidth||(screen&&screen.width)||390;
+    var q=null;
+    try{ q=new URLSearchParams(location.search).get("desktop"); }catch(e){}
+    var on=(q==="1"||q==="on"||q==="true")?true:(q==="0"||q==="off"||q==="false")?false:(localStorage.getItem("desktopPreview")==="1");
+    if(!on) return;
+    document.documentElement.setAttribute("data-desktop-preview","1");
+    var s=window.__roomDeviceW/1920;
+    if(!(s>0)) s=0.2;
+    if(s>1) s=1;
+    if(s<0.1) s=0.1;
+    s=Math.round(s*1000)/1000;
+    var m=document.getElementById("vpMeta")||document.querySelector('meta[name="viewport"]');
+    if(m) m.setAttribute("content","width=1920, initial-scale="+s+", minimum-scale=0.1, maximum-scale=10, user-scalable=yes");
+  }catch(e){}
+})();
+</script>
+
+<link rel="icon" href="data:,">
+<title>Room IoT — Page</title>
+<script>
+try{const t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}
+
+</script>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="nav.css">
+<link rel="stylesheet" href="temp.css">
+<link rel="stylesheet" href="datatools.css">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="download-modal.css">
+<script src="i18n.js"></script>
+<script src="fonts.js"></script>
+</head>
+<body data-page="custom" data-layout="ud">
+<header>
+  <div class="header-bar">
+    <div class="brand">Room IoT</div>
+    <span id="errmsg" class="errmsg"></span>
+    <div class="sp"></div>
+    <span id="dot" title="connection">●</span>
+    <span class="muted" id="clock"></span>
+    <button type="button" id="pgDlBtn" class="dlm-icon-btn" title="Download" aria-label="Download" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5v11"></path><path d="M7.5 10.5 12 15l4.5-4.5"></path><path d="M4.5 17v2.5a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V17"></path></svg></button>
+    <button id="themeBtn" title="theme">🌙</button>
+    <button id="panelBtn" title="panel" aria-label="toggle panel">☰</button>
+
+  <nav class="pagenav" aria-label="Pages"><a href="home.html" class="nav-home" data-dev="home" title="Home" aria-label="Home"><svg viewBox="0 0 24 24" class="nav-ic nav-house" aria-hidden="true"><path d="M3.5 10.6 12 3.8l8.5 6.8"></path><path d="M6 9.2V19.5a.5.5 0 0 0 .5.5H10v-5.2h4V20h3.5a.5.5 0 0 0 .5-.5V9.2"></path></svg><span class="nav-tx">Home</span></a><a href="page.html?id=temp-humidity">Temp &amp; Humidity</a><a href="page.html?id=air-quality">Air Quality</a><a href="page.html?id=light">Light</a><a href="page.html?id=aht21-combo">AHT21 Combo</a><a href="ir-ac.html">AC Remote</a></nav>
+  <script src="nav.js"></script>
+  </div>
+
+</header>
+
+<div class="main">
+  <div class="content">
+    <div class="nowbar" id="pgTiles"></div>
+    <div class="plots" id="pgCharts"></div>
+    <p class="hint pg-empty" id="pgEmpty" hidden></p>
+  </div>
+
+  <aside class="panel">
+
+    <section class="grp gp-viewset" data-section="view-settings">
+      <h3>View Settings</h3>
+      <div class="rangebox" id="rangeBox">
+        <div class="r"><label for="fromDate">From</label>
+          <input type="date" id="fromDate" class="dt-date">
+          <input type="number" id="fromH" class="dt-t" min="0" max="23" placeholder="hh" aria-label="from hour">
+          <span class="dash">:</span>
+          <input type="number" id="fromM" class="dt-t" min="0" max="59" step="1" placeholder="mm" aria-label="from minute">
+        </div>
+        <div class="r"><label for="toDate">To</label>
+          <input type="date" id="toDate" class="dt-date">
+          <input type="number" id="toH" class="dt-t" min="0" max="23" placeholder="hh" aria-label="to hour">
+          <span class="dash">:</span>
+          <input type="number" id="toM" class="dt-t" min="0" max="59" step="1" placeholder="mm" aria-label="to minute">
+        </div>
+        <div class="r"><button type="button" id="rangeApply" class="sm full">Apply</button></div>
+      </div>
+      <div class="r quick" id="quick">
+        <button type="button" class="sm" data-sec="3600">1hr</button>
+        <button type="button" class="sm on" data-sec="21600">6hr</button>
+        <button type="button" class="sm" data-sec="86400">1d</button>
+        <button type="button" class="sm" data-sec="604800">7d</button>
+        <button type="button" class="sm" data-sec="2592000">1mon</button>
+        <button type="button" class="sm" data-sec="0" id="allBtn">ALL</button>
+      </div>
+      <div class="hint" id="histInfo"></div>
+    </section>
+
+    <section class="grp gp-plotset" data-section="plot-settings">
+      <h3>Plot Settings</h3>
+      <div class="r"><label>Layout</label>
+        <div class="laysel" id="laySel">
+          <button type="button" data-lay="sbs" title="side by side" aria-label="side by side">
+            <svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="6.5" height="12" rx="1"></rect><rect x="11" y="4" width="6.5" height="12" rx="1"></rect></svg></button>
+          <button type="button" data-lay="ud" title="stacked" aria-label="stacked">
+            <svg viewBox="0 0 20 20"><rect x="3" y="2.5" width="14" height="6.5" rx="1"></rect><rect x="3" y="11" width="14" height="6.5" rx="1"></rect></svg></button>
+        </div>
+      </div>
+      <div id="chartYBounds"></div>
+      <div class="r checks">
+        <label><input type="checkbox" id="autoY"> <span>auto-scale Y</span></label>
+        <label><input type="checkbox" id="showLegendChk"> <span>Legend</span></label>
+        <label title="Shade the min–max range around the average"><input type="checkbox" id="showBandChk"> <span>Band</span></label>
+      </div>
+      <div class="r"><label for="maxXpts">Max X pts</label>
+        <input type="number" id="maxXpts" min="50" max="6000" step="50" value="1000"></div>
+    </section>
+
+    <section class="grp gp-additional" data-section="additional-info">
+      <h3>Additional Info</h3>
+      <div class="r ps-stats"><label>Statistic</label><div class="stat-checks" id="statChecks">
+        <label><input type="checkbox" data-stat="min" checked> <span>min</span></label>
+        <label><input type="checkbox" data-stat="max" checked> <span>max</span></label>
+        <label><input type="checkbox" data-stat="avg" checked> <span>avg</span></label>
+        <label><input type="checkbox" data-stat="std"> <span>std</span></label>
+      </div></div>
+      <div class="r ps-rules"><label>Highlight</label><button type="button" id="flOpen" class="sm">Rules…</button><span class="fl-sum" id="flSummary">No rules</span></div>
+      <div class="ai-toggles" id="userDecidedBox"></div>
+      <div class="ai-toggles" id="detectorsBox"></div>
+    </section>
+
+    <section class="grp gp-display" data-section="display">
+      <h3>Display</h3>
+      <div class="r fontrow"><label id="fontSizeLbl">Text size</label>
+        <div class="fs-presets" id="fontPresets" role="group" aria-labelledby="fontSizeLbl"></div>
+      </div>
+      <div class="r checks" id="desktopPreviewRow">
+        <label><input type="checkbox" id="desktopPreviewChk"> <span>Desktop preview (1920px)</span></label>
+        <label class="sms-label"><input type="checkbox" id="stockMarketChk"> <span>Stock market style</span></label>
+      </div>
+      <div class="r sms-bar-row" id="stockBarRow" hidden>
+        <label for="stockBarSel">Bar</label>
+        <select id="stockBarSel" aria-label="Candle bar length">
+          <option value="auto">Auto</option>
+          <option value="300">5m</option>
+          <option value="900">15m</option>
+          <option value="1800">30m</option>
+          <option value="3600">1h</option>
+          <option value="7200">2h</option>
+          <option value="14400">4h</option>
+          <option value="86400">1d</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="grp gp-data" data-section="data-sensor" id="gpData">
+      <h3>Data &amp; Sensor</h3>
+      <div id="sensorList"></div>
+      <div class="r ds-links">
+        <button type="button" id="exportCsvBtn" class="sm">Export CSV</button>
+        <a class="sm navbtn" id="pgEdit" href="page-editor.html">Edit dashboard</a>
+      </div>
+    </section>
+  </aside>
+</div>
+<div id="backdrop"></div>
+
+<!-- Bool-Metric Highlight Rules Modal (t108u) -->
+<div id="hlModal" role="dialog" aria-modal="true" aria-labelledby="hlModalTitle" hidden>
+  <div class="ac-scrim" id="hlScrim"></div>
+  <div class="ac-box hl-box">
+    <div class="ac-head">
+      <h3 id="hlModalTitle">Highlight Rules</h3>
+      <button type="button" id="hlClose" class="sm" aria-label="Close">×</button>
+    </div>
+    <p class="hint hl-empty" id="hlNoBool" hidden>No bool metrics on this page yet. Add a computed metric with unit 'bool' in Edit dashboard.</p>
+    <div id="hlList" class="hl-list"></div>
+    <div class="hl-foot">
+      <button type="button" id="hlAddBtn" class="sm">+ Add Rule</button>
+      <div class="sp"></div>
+      <button type="button" id="hlDoneBtn" class="sm primary">Done</button>
+    </div>
+  </div>
+</div>
+
+<script src="download-modal.js" defer></script>
+<script src="page.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+{
+  "format": "roomiot-sensors",
+  "schema_version": 1,
+  "board": "Orange Pi Zero (H2+)",
+  "sensors": [
+    {
+      "schema_version": 1,
+      "id": "soil",
+      "name": "Soil moisture",
+      "model": "ADC",
+      "vendor": "",
+      "notes": "The Orange Pi Zero has no built-in ADC; add an external one (for example an ADS1115 on I²C).",
+      "kind": "sensor",
+      "device_type": "generic",
+      "mode": "dry_run",
+      "protocol": {
+        "type": "analog",
+        "channel": 0,
+        "bits": 12,
+        "vref": 3.3
+      },
+      "pins": [],
+      "sampling": {
+        "interval_s": 60,
+        "min_s": 30,
+        "max_s": 3600
+      },
+      "values": [
+        {
+          "key": "moisture",
+          "label": "Moisture",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "decimals": 0,
+          "color": "#2f7fd1"
+        }
+      ],
+      "script": "# Analog: raw ADC count -> volts -> percentage between DRY and WET calibration points.\nDRY = 2.80\nWET = 1.20\n\ndef read(ctx):\n    p = ctx[\"protocol\"]\n    raw = adc.read(p[\"channel\"])\n    volts = raw / ((1 << p[\"bits\"]) - 1) * p[\"vref\"]\n    pct = (DRY - volts) / (DRY - WET) * 100\n    return {\"moisture\": rnd(clamp(pct, 0, 100))}\n",
+      "test": {
+        "mock": {
+          "adc": {
+            "0": 2100
+          }
+        }
+      }
+    }
+  ]
+}

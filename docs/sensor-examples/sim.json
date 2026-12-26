@@ -1,0 +1,42 @@
+{
+  "format": "roomiot-sensors",
+  "schema_version": 1,
+  "board": "Orange Pi Zero (H2+)",
+  "sensors": [
+    {
+      "schema_version": 1,
+      "id": "my-sim",
+      "name": "Simulated sensor",
+      "model": "SIM",
+      "vendor": "",
+      "notes": "No hardware: one cycle per day plus smooth noise.",
+      "kind": "sensor",
+      "device_type": "generic",
+      "mode": "simulated",
+      "protocol": {
+        "type": "sim"
+      },
+      "pins": [],
+      "sampling": {
+        "interval_s": 60,
+        "min_s": 30,
+        "max_s": 3600
+      },
+      "values": [
+        {
+          "key": "value",
+          "label": "Value",
+          "unit": "",
+          "min": 0,
+          "max": 100,
+          "decimals": 1,
+          "color": "#5b6b7a"
+        }
+      ],
+      "script": "# Simulated value: a daily cycle (peak at 15:00) plus smooth noise.\n\ndef read(ctx):\n    t = ctx[\"t\"]\n    v = sim.daily_wave(t, 50, 20, 15) + (sim.noise(t, 900, 7) - 0.5) * 6\n    return {\"value\": rnd(clamp(v, 0, 100), 1)}\n",
+      "test": {
+        "mock": {}
+      }
+    }
+  ]
+}

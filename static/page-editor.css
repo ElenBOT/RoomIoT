@@ -1,0 +1,429 @@
+/* Page Editor styles (t99u / t106u / t107u / t108u / t109u / t110u) */
+/* t111u: html/body are locked (overflow:hidden) by common.css, so the editor's main scrolls like .home-main */
+body[data-page="page-editor"] .pe-main{flex:1 1 auto;min-height:0;width:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+.pe-main { max-width: 1320px; margin: 14px auto 40px; padding: 0 18px 8px; display: flex; flex-direction: column; gap: 0; background: var(--panel); border: 1px solid var(--line); }
+.pe-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 16px 0 12px; border-bottom: 1px solid var(--line); }
+.pe-head h1 { margin: 0; font-size: 1.4rem; }
+.pe-sub { margin: 4px 0 0; font-size: 0.85rem; color: var(--muted, #64748b); }
+.pe-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pe-actions a.sm { text-decoration: none; display: inline-flex; align-items: center; }
+.pe-status { font-size: 0.85rem; min-height: 1.2em; margin: 0; }
+#peStatus:not(:empty) { padding-top: 8px; }
+.pe-status.ok { color: #15803d; font-weight: 600; }
+.pe-status.err { color: #b91c1c; font-weight: 600; }
+
+/* t106u: one flat page; sections separated by thin gray lines instead of separate rounded cards */
+.pe-card{background:transparent;border:0;border-radius:0;padding:16px 0 18px;border-top:1px solid var(--line)}
+.pe-head + .pe-status + .pe-card{border-top:0}
+.pe-card h2 { margin: 0 0 8px; font-size: 1.02rem; }
+.pe-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.pe-card-head h2 { margin: 0; }
+.pe-hint { margin: 0 0 10px; font-size: 0.82rem; color: var(--muted, #64748b); }
+
+.pe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.pe-grid label, .pe-full { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; font-weight: 600; }
+.pe-grid input, .pe-full input { padding: 6px 8px; border: 1px solid var(--border, #cbd5e1); border-radius: 5px; font-size: 0.86rem; background: var(--panel); color: var(--ink); }
+
+.pe-add-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+#peAddMetricBtn { min-width: 34px; font-size: 16px; font-weight: 700; line-height: 1.1; padding: 3px 10px; }
+/* t116u: tier badges moved to common.css (shared with Sensors) */
+/* t118u: shared Metrics/Readings table styles live in metrics-table.css */
+.pe-table th { font-size: 0.74rem; text-transform: uppercase; color: var(--muted, #64748b); white-space: nowrap; }
+
+/* t107u: Single 3-state cycling button for Display & Plot */
+.pe-cycle-btn{min-width:72px;padding:4px 10px;font-size:12px;font-weight:600;line-height:1.3;border:1px solid var(--line);
+  border-radius:6px;cursor:pointer;transition:background .12s,border-color .12s,color .12s;white-space:nowrap}
+.pe-cycle-btn.is-none{background:transparent;color:var(--muted);border-color:var(--line)}
+.pe-cycle-btn.is-none:hover:not(:disabled){background:var(--bg);color:var(--ink)}
+.pe-cycle-btn.is-always{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.pe-cycle-btn.is-always:hover:not(:disabled){filter:brightness(1.06)}
+.pe-cycle-btn.is-toggle{background:rgba(14,116,144,0.12);color:var(--accent);border-color:var(--accent)}
+.pe-cycle-btn.is-toggle:hover:not(:disabled){background:rgba(14,116,144,0.2)}
+.pe-cycle-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pe-cycle-btn:disabled{opacity:.4;cursor:default}
+
+/* Source / Expression trigger button inside Metrics table */
+
+/* t110u: Multi-axis Charts editor */
+.pe-charts-list{display:flex;flex-direction:column;gap:12px}
+.pe-chart-box{border:1px solid var(--line);border-radius:6px;padding:12px;background:var(--bg);display:flex;flex-direction:column;gap:10px}
+.pe-chart-top{display:grid;grid-template-columns:180px 1fr auto auto;gap:8px;align-items:end}
+.pe-chart-top label{display:flex;flex-direction:column;gap:3px;font-size:0.76rem;font-weight:600;color:var(--muted)}
+.pe-chart-top input{padding:5px 8px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.84rem;background:var(--panel);color:var(--ink)}
+.pe-axes-list{display:flex;flex-direction:column;gap:8px}
+.pe-axis-box{border:1px solid var(--line);border-radius:5px;padding:9px 10px;background:transparent;display:flex;flex-direction:column;gap:7px}
+.pe-axis-top{display:grid;grid-template-columns:1fr 110px 92px 92px auto;gap:8px;align-items:end}
+.pe-axis-top label{display:flex;flex-direction:column;gap:3px;font-size:0.74rem;font-weight:600;color:var(--muted)}
+.pe-axis-top input,.pe-axis-top select{padding:4px 7px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.82rem;background:var(--panel);color:var(--ink);min-width:0}
+.pe-axis-metrics{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.pe-mchip-key{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.74rem;color:var(--muted)}
+/* t133u: .pe-mchip, .pe-mchip-dot and .pe-mchip-id rules moved to common.css (shared with the download modal) */
+.pe-mchip-x{border:0;background:transparent;color:var(--muted);cursor:pointer;padding:0 2px;font-size:14px;line-height:1}
+.pe-mchip-x:hover{color:#b91c1c}
+.pe-axis-add{display:inline-flex;align-items:center;gap:5px}
+.pe-axis-add select{padding:3px 6px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.78rem;background:var(--panel);color:var(--ink);max-width:240px}
+.pe-unit-warn{display:inline-flex;align-items:center;gap:5px;font-size:0.78rem;font-weight:600;color:#b45309;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:5px;padding:3px 8px;align-self:flex-start}
+
+/* t110u: Customizable N x M Layouts editor */
+.pe-layouts-list{display:flex;flex-direction:column;gap:12px}
+.pe-layout-box{border:1px solid var(--line);border-radius:6px;padding:12px;background:var(--bg);display:flex;flex-direction:column;gap:10px}
+.pe-layout-top{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.pe-layout-top label{display:flex;flex-direction:column;gap:3px;font-size:0.76rem;font-weight:600;color:var(--muted)}
+.pe-layout-top input[type="text"],.pe-layout-top select{padding:5px 8px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.84rem;background:var(--panel);color:var(--ink)}
+.pe-layout-def{display:inline-flex !important;flex-direction:row !important;align-items:center;gap:5px;padding-bottom:5px;font-size:0.8rem !important;color:var(--ink) !important;cursor:pointer}
+.pe-icon-bar{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.pe-icon-lbl{font-size:0.74rem;font-weight:600;color:var(--muted);margin-right:4px}
+.pe-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:28px;padding:3px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--muted);cursor:pointer}
+.pe-icon-btn:hover{border-color:var(--muted);color:var(--ink)}
+.pe-icon-btn.is-active{border-color:var(--accent);background:rgba(14,116,144,0.12);color:var(--accent)}
+.pe-icon-btn svg{width:18px;height:18px;fill:currentColor;stroke:currentColor}
+.pe-layout-grid{display:grid;gap:8px;padding:8px;border:1px dashed var(--line);border-radius:5px;background:var(--panel)}
+.pe-layout-cell{display:flex;flex-direction:column;gap:3px;padding:6px 8px;border:1px solid var(--line);border-radius:5px;background:var(--bg)}
+.pe-layout-cell.is-empty{border-style:dashed;opacity:0.75}
+.pe-layout-cell-pos{font-size:0.7rem;color:var(--muted);font-family:ui-monospace,Menlo,Consolas,monospace}
+.pe-layout-cell select{padding:4px 6px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.8rem;background:var(--panel);color:var(--ink);width:100%}
+
+.pe-det-list { display: flex; flex-direction: column; gap: 8px; }
+.pe-det-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; padding: 6px 8px; background: var(--bg2, #f8fafc); border-radius: 0; }
+.pe-det-desc { font-size: 0.78rem; color: var(--muted, #64748b); }
+.danger { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+
+.pe-mounted{font-size:0.84rem;margin:6px 0 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+.pe-keys code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8rem;border:1px solid var(--border,#cbd5e1);padding:1px 5px;margin:0 3px 3px 0;display:inline-block}
+.pe-upload{margin-top:12px;padding-top:10px;border-top:1px solid var(--border,#e2e8f0);display:flex;flex-direction:column;gap:8px}
+.pe-upload textarea{width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.82rem;padding:6px;border:1px solid var(--border,#cbd5e1);border-radius:5px}
+.pe-upload input[type=text]{padding:4px 6px;border:1px solid var(--border,#cbd5e1);border-radius:5px}
+.pe-det-row .pe-det-actions{margin-left:auto;display:flex;gap:6px}
+.pe-det-badge{font-size:0.72rem;color:var(--muted,#64748b);margin-left:6px}
+
+a.navbtn{display:inline-flex;align-items:center;justify-content:center;padding:4px 10px;font-size:13px;line-height:1.4;
+  border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);text-decoration:none;white-space:nowrap;cursor:pointer}
+a.navbtn:hover{background:var(--bg);border-color:var(--muted);text-decoration:none}
+a.navbtn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+/* Unified Metric Source Modal */
+.pe-modal[hidden]{display:none}
+.pe-modal{position:fixed;inset:0;z-index:200;background:rgba(15,23,42,0.52);display:flex;align-items:center;justify-content:center;padding:16px}
+.pe-modal-box{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:16px 18px;
+  width:min(780px,100%);max-height:92vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px;box-shadow:0 16px 40px rgba(0,0,0,0.28)}
+.pe-modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pe-modal-head h3{margin:0;font-size:1.05rem}
+.pe-modal-x{min-width:30px;font-size:16px;line-height:1}
+.pe-modal-tabs{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;align-self:flex-start}
+.pe-tab{border:0;border-left:1px solid var(--line);background:transparent;color:var(--muted);padding:6px 16px;font-size:0.84rem;font-weight:600;cursor:pointer}
+.pe-tab:first-child{border-left:0}
+.pe-tab:hover:not(.is-active){background:var(--bg);color:var(--ink)}
+.pe-tab.is-active{background:var(--accent);color:var(--accent-ink)}
+.pe-tab-pane{display:flex;flex-direction:column;gap:10px}
+.pe-tab-pane[hidden]{display:none}
+.pe-modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
+.pe-modal-foot .sp{flex:1}
+
+.pe-picker{display:grid;grid-template-columns:220px 1fr;gap:0;border:1px solid var(--line);min-height:260px;max-height:48vh;overflow:hidden}
+.pe-picker-pane{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.pe-picker-left{border-right:1px solid var(--line);background:var(--bg)}
+.pe-picker-hd{font-size:0.74rem;font-weight:700;text-transform:uppercase;color:var(--muted);padding:7px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
+.pe-picker-list{overflow-y:auto;flex:1;display:flex;flex-direction:column}
+.pe-pick-sensor{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:0;border-bottom:1px solid var(--line);
+  background:transparent;color:var(--ink);text-align:left;cursor:pointer;width:100%}
+.pe-pick-sensor:hover{background:var(--panel)}
+.pe-pick-sensor.is-active{background:var(--panel);box-shadow:inset 3px 0 0 var(--accent);font-weight:600}
+.pe-pick-sensor-sub{font-size:0.74rem;color:var(--muted);font-family:ui-monospace,Menlo,Consolas,monospace}
+.pe-pick-metric{display:flex;align-items:center;gap:8px;padding:8px 10px;border:0;border-bottom:1px solid var(--line);
+  background:transparent;color:var(--ink);text-align:left;cursor:pointer;width:100%}
+.pe-pick-metric:hover{background:var(--bg)}
+.pe-pick-metric.is-selected{background:rgba(14,116,144,0.1)}
+.pe-pick-metric-key{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.82rem;font-weight:600}
+.pe-pick-metric-lbl{font-size:0.8rem;color:var(--muted);margin-left:auto;text-align:right}
+
+.pe-expr-meta{display:grid;grid-template-columns:1fr 160px;gap:10px}
+.pe-expr-meta label{display:flex;flex-direction:column;gap:4px;font-size:0.8rem;font-weight:600}
+.pe-expr-meta input{padding:5px 8px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.84rem;background:var(--panel);color:var(--ink)}
+.pe-expr-insert{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pe-expr-insert-lbl{font-size:0.78rem;font-weight:600;color:var(--muted);white-space:nowrap}
+.pe-expr-insert select{padding:5px 8px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.82rem;background:var(--panel);color:var(--ink);min-width:140px;flex:1 1 150px}
+#peExprInsertBtn{min-width:32px;font-size:15px;font-weight:700;padding:3px 10px}
+.pe-validate-out{margin:0;padding:8px 10px;min-height:72px;max-height:180px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.82rem;line-height:1.4;
+  border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--muted)}
+.pe-validate-out.ok{color:#15803d;border-color:rgba(21,128,61,0.45);background:rgba(21,128,61,0.06)}
+.pe-validate-out.err{color:#b91c1c;border-color:rgba(185,28,28,0.45);background:rgba(185,28,28,0.06)}
+
+/* t109u: red highlight on offending fields & expression error line */
+.pe-err-field{border-color:#dc2626 !important;background-color:rgba(220,38,38,0.08) !important;
+  box-shadow:0 0 0 1px #dc2626 !important}
+tr.pe-err-field, .pe-chart-box.pe-err-field, .pe-axis-box.pe-err-field{border-radius:5px;outline:1px solid #dc2626;outline-offset:1px}
+button.pe-src-btn.pe-err-field{color:#b91c1c}
+.pe-code-wrap{position:relative;border:1px solid var(--border,#cbd5e1);border-radius:5px;background:var(--bg);overflow:hidden}
+.pe-code-wrap .pe-compute-code{display:block;position:relative;z-index:1;width:100%;border:0;border-radius:0;background:transparent;
+  padding:8px 10px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.84rem;line-height:1.45;color:var(--ink);
+  tab-size:4;white-space:pre;resize:vertical}
+.pe-code-wrap.pe-err-field{border-color:#dc2626 !important;box-shadow:0 0 0 1px #dc2626 !important;background-color:rgba(220,38,38,0.05) !important}
+.pe-code-hi{position:absolute;left:0;right:0;z-index:0;background:rgba(220,38,38,0.20);
+  border-top:1px solid rgba(220,38,38,0.55);border-bottom:1px solid rgba(220,38,38,0.55);pointer-events:none}
+.pe-code-hi[hidden]{display:none}
+
+@media (max-width:720px){
+  .pe-chart-top{grid-template-columns:1fr 1fr}
+  .pe-axis-top{grid-template-columns:1fr 1fr}
+  .pe-picker{grid-template-columns:1fr;max-height:55vh}
+  .pe-picker-left{border-right:0;border-bottom:1px solid var(--line);max-height:130px}
+  .pe-expr-meta{grid-template-columns:1fr}
+}
+
+/* t113u: aligned Color / Display / Plot columns */
+.pe-table th:nth-child(5), .pe-table th:nth-child(6), .pe-table th:nth-child(7),
+.pe-table td:nth-child(5), .pe-table td:nth-child(6), .pe-table td:nth-child(7){text-align:center}
+.pe-table td.pe-col-color input[type="color"]{display:block;margin:0 auto;width:34px;height:26px;padding:1px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}
+.pe-table td.pe-center .pe-cycle-btn{margin:0 auto;display:inline-flex;align-items:center;justify-content:center}
+
+/* t113u: compact Charts & Layouts — labels inline with their inputs, tighter padding */
+.pe-charts-list,.pe-layouts-list{gap:8px}
+.pe-chart-box,.pe-layout-box{padding:7px 9px;gap:6px}
+.pe-chart-top,.pe-axis-top,.pe-layout-top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.pe-chart-top label,.pe-axis-top label,.pe-layout-top label{display:inline-flex;flex-direction:row;align-items:center;gap:5px;
+  font-size:0.76rem;font-weight:600;color:var(--muted);white-space:nowrap}
+.pe-chart-top input{padding:3px 7px;width:150px}
+.pe-chart-top label:nth-of-type(2){flex:1 1 220px}
+.pe-chart-top label:nth-of-type(2) input{width:100%;flex:1 1 auto}
+.pe-axis-top input,.pe-axis-top select{padding:3px 6px}
+.pe-axis-top label input[data-field="axis-name"]{width:150px}
+.pe-inline-lbl{font-size:0.76rem;font-weight:600;color:var(--muted)}
+.pe-y-pair{display:inline-flex;align-items:center;gap:4px}
+.pe-y-pair input[type="number"]{width:76px;flex:0 0 76px;padding:3px 6px;border:1px solid var(--border,#cbd5e1);border-radius:5px;
+  font-size:0.82rem;background:var(--panel);color:var(--ink)}
+.pe-y-pair label{gap:0}
+.pe-axes-list{gap:5px}
+.pe-axis-box{padding:5px 8px;gap:4px}
+.pe-axis-metrics{gap:4px}
+.pe-layout-top input[data-field="layout-id"]{width:110px}
+.pe-layout-top input[type="text"]{padding:3px 7px}
+.pe-layout-top select{padding:3px 6px}
+.pe-icon-preview{display:inline-flex;width:22px;height:22px;color:var(--muted)}
+.pe-icon-preview svg{width:22px;height:22px;fill:currentColor}
+.pe-layout-grid{gap:5px;padding:5px}
+.pe-layout-cell{flex-direction:row;align-items:center;gap:6px;padding:3px 6px}
+.pe-layout-cell select{padding:2px 5px}
+
+/* ================= t115u: single-row Charts editor ================= */
+/* 1. Axis nesting shown by indentation only — no accent stripe, no special background */
+.pe-axes-list{margin-left:18px;padding-left:0}
+.pe-axis-box{border:0;border-left:0;background:transparent;border-radius:0;padding:2px 0;gap:3px}
+
+/* 2. Chart ID header row: always one horizontal row */
+.pe-chart-top{display:flex;flex-wrap:nowrap;align-items:center;gap:4px 8px;min-width:0}
+.pe-chart-top label{min-width:0;flex:0 1 auto}
+.pe-chart-top label input{min-width:0}
+.pe-chart-top label:nth-of-type(1){flex:0 1 230px}
+.pe-chart-top label:nth-of-type(1) input{width:150px;flex:1 1 auto;min-width:40px}
+.pe-chart-top label:nth-of-type(2){flex:1 1 120px;min-width:0}
+.pe-chart-top label:nth-of-type(2) input{width:100%;flex:1 1 auto;min-width:0}
+.pe-chart-actions{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pe-chart-actions .pe-add-axis-btn{white-space:nowrap;flex:0 0 auto}
+
+/* 3. Single-row axis: Axis [name] | [metrics ...] | gear | x */
+.pe-axis-row{display:flex;flex-wrap:nowrap;align-items:center;gap:4px 8px;min-width:0}
+.pe-axis-name{display:inline-flex;flex-direction:row;align-items:center;gap:5px;flex:0 1 200px;min-width:0;
+  font-size:0.76rem;font-weight:600;color:var(--muted);white-space:nowrap}
+.pe-axis-name input{flex:1 1 auto;min-width:40px;width:140px;padding:3px 6px;border:1px solid var(--border,#cbd5e1);border-radius:5px;
+  font-size:0.82rem;background:var(--panel);color:var(--ink)}
+.pe-axis-row .pe-axis-metrics{flex:1 1 auto;min-width:0;display:flex;flex-wrap:nowrap;align-items:center;gap:4px;overflow:hidden}
+.pe-axis-row .pe-mchip{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden}
+.pe-mchip-x{flex:0 0 auto}
+.pe-axis-add-btn{flex:0 0 auto;min-width:26px;padding:1px 8px;font-size:15px;font-weight:700;line-height:1.2}
+.pe-axis-add-btn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
+.pe-axis-actions{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;gap:4px}
+.pe-gear-btn{display:inline-flex;align-items:center;justify-content:center;min-width:28px;padding:3px 6px;line-height:1}
+.pe-gear-btn svg{width:15px;height:15px;fill:currentColor;display:block}
+.pe-gear-btn.has-color{border-color:var(--axis-color,var(--accent))}
+.pe-gear-btn.has-color::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--axis-color);margin-left:3px}
+
+/* 4. + add-metric popover menu */
+.pe-pop-menu{position:fixed;z-index:260;min-width:150px;max-width:280px;max-height:260px;overflow-y:auto;padding:4px;
+  background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px rgba(15,23,42,0.18);
+  display:flex;flex-direction:column;gap:2px}
+.pe-pop-menu[hidden]{display:none}
+.pe-pop-item{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:0;background:transparent;color:var(--ink);
+  padding:5px 8px;border-radius:4px;cursor:pointer;font-size:0.8rem;font-family:ui-monospace,Menlo,Consolas,monospace}
+.pe-pop-item:hover,.pe-pop-item:focus{background:rgba(14,116,144,0.12);outline:none}
+.pe-pop-empty{padding:5px 8px;font-size:0.8rem;color:var(--muted)}
+
+/* 5. Axis ticks settings modal */
+.pe-axis-modal-box{width:min(380px,100%);display:flex;flex-direction:column;gap:12px}
+.pe-axis-modal-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pe-axis-modal-lbl{flex:0 0 92px;font-size:0.8rem;font-weight:600;color:var(--muted)}
+.pe-ticks-seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.pe-ticks-seg button{border:0;border-right:1px solid var(--line);background:transparent;color:var(--ink);padding:4px 12px;font-size:0.8rem;cursor:pointer}
+.pe-ticks-seg button:last-child{border-right:0}
+.pe-ticks-seg button.is-active{background:var(--accent);color:var(--accent-ink)}
+.pe-axis-color-row input[type="color"]{width:40px;height:28px;padding:1px;border:1px solid var(--line);border-radius:5px;background:var(--panel);cursor:pointer}
+.pe-axis-color-val{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.78rem;color:var(--muted);min-width:64px}
+.pe-axis-modal-box .pe-modal-foot{justify-content:flex-end}
+
+/* 6. Delete buttons turn red on hover; in-page delete confirmation */
+.pe-mchip-x:hover:not(:disabled){color:#dc2626 !important;border-color:#dc2626 !important;background:rgba(220,38,38,0.10) !important}
+.pe-del-btn:focus-visible{outline:2px solid #dc2626;outline-offset:1px}
+#peDeleteBtn:hover:not(:disabled){color:#ffffff;background:#dc2626;border-color:#dc2626}
+.pe-confirm-box{width:min(400px,100%);display:flex;flex-direction:column;gap:12px}
+.pe-confirm-msg{margin:0;font-size:0.9rem;line-height:1.45}
+.pe-confirm-msg code{font-family:ui-monospace,Menlo,Consolas,monospace}
+.pe-confirm-del{background:#dc2626 !important;color:#fff !important;border-color:#dc2626 !important}
+.pe-confirm-del:hover{background:#b91c1c !important;border-color:#b91c1c !important}
+
+@media (max-width:560px){
+  .pe-chart-actions .pe-add-axis-btn{padding-left:6px;padding-right:6px}
+  .pe-axis-name{flex-basis:130px}
+  .pe-mchip-id{max-width:7em}
+  .pe-axes-list{margin-left:12px}
+}
+
+/* t116u: Manage pages — 2-pane layout matching sensors.html */
+body[data-page="page-editor"] .pe-main.pe-manager{max-width:1500px;margin:14px auto;padding:0;background:transparent;border:0;gap:10px;overflow:hidden;display:flex;flex-direction:column}
+.pe-mgr-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:0 0 auto}
+.pe-mgr-title{margin:0;font-size:1.25rem}
+.pe-mgr-head a.sm{text-decoration:none}
+.pe-split{display:grid;grid-template-columns:minmax(240px,340px) minmax(0,1fr);gap:0;align-items:stretch;border:1px solid var(--line);background:var(--panel);
+  flex:1 1 auto;min-height:0;overflow:hidden}
+.pe-side{border-right:1px solid var(--line);overflow-y:auto;min-height:0;display:flex;flex-direction:column}
+.pe-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;font-weight:700;font-size:13px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:1}
+.pe-plist{display:flex;flex-direction:column}
+.pe-pli{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;font:inherit;text-align:left;cursor:pointer;width:100%;
+  background:transparent;color:inherit;border:0;border-top:1px solid var(--line);border-left:3px solid transparent;border-radius:0;padding:9px 10px}
+.pe-pli:first-child{border-top:0}
+.pe-pli:hover,.pe-pli:focus-visible{background:var(--bg);outline:none}
+.pe-pli.on{background:var(--bg);border-left-color:var(--accent)}
+.pe-pli-a{display:flex;flex-direction:column;min-width:0}
+.pe-pli-title{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pe-pli-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pe-pli .hm-badge{border-radius:0}
+.pe-pli-draft{font-style:italic}
+.pe-detail{min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 18px 16px;-webkit-overflow-scrolling:touch}
+.pe-detail .pe-head{padding-top:14px}
+@media (max-width:760px){
+  body[data-page="page-editor"] .pe-main.pe-manager{overflow-y:auto;overflow-x:hidden;margin:10px auto}
+  .pe-split{grid-template-columns:1fr;overflow:visible;flex:0 0 auto}
+  .pe-side{border-right:0;border-bottom:1px solid var(--line);overflow:visible}
+  .pe-detail{overflow:visible;padding:0 12px 14px}
+}
+
+/* t136u: Layouts — one row: Name [text] cols [n] rows [n] [auto icon] ... [default] [up] [down] [x]; cells below */
+.pe-layout-box{border-radius:0}
+.pe-lay-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.pe-lay-row .pe-lay-name{width:170px;max-width:100%}
+.pe-lay-row input.pe-lay-num{width:52px;padding:3px 5px;text-align:center}
+.pe-lay-row input,.pe-lay-row button{border-radius:0}
+.pe-lay-sp{flex:1 1 auto}
+.pe-layout-icon{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;color:var(--ink)}
+.pe-layout-icon svg{width:22px;height:22px;display:block;fill:currentColor}
+.pe-lay-del{width:28px;height:28px;padding:0;flex:0 0 auto}
+.pe-layout-dup{margin:2px 0 0;font-size:0.78rem;font-weight:600;color:#b91c1c}
+.pe-layout-dup[hidden]{display:none}
+.pe-layout-is-dup input.pe-lay-num{border-color:#dc2626}
+.pe-layout-grid{border-radius:0}
+.pe-layout-cell{border-radius:0}
+@media (max-width:560px){
+  .pe-lay-row .pe-lay-name{width:120px}
+  .pe-lay-sp{flex-basis:100%;height:0}
+}
+
+/* t136u: Sensor dependency (under 2. Metrics) */
+.pe-deps{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.pe-deps-h{margin:0 0 6px;font-size:0.9rem;font-weight:700}
+.pe-deps-list{display:flex;flex-direction:column;border:1px solid var(--line)}
+.pe-dep-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:6px 10px;border-top:1px solid var(--line);min-width:0}
+.pe-dep-row:first-child{border-top:0}
+.pe-dep-name{display:flex;flex-direction:column;flex:1 1 200px;min-width:0}
+.pe-dep-name a{font-weight:600;color:var(--ink);text-decoration:none}
+.pe-dep-name a:hover{text-decoration:underline}
+.pe-dep-name small{font-size:0.74rem;color:var(--muted)}
+.pe-dep-ctl{display:flex;align-items:center;gap:5px;flex:0 0 auto}
+.pe-dep-ctl label,.pe-dep-unit{font-size:0.8rem;color:var(--muted)}
+.pe-dep-int{width:64px;padding:3px 5px;text-align:center;border-radius:0}
+.pe-dep-ctl button{border-radius:0}
+.pe-dep-cost{margin-left:auto;flex:0 0 auto;text-align:right;font-variant-numeric:tabular-nums;font-size:0.76rem;color:var(--muted);white-space:nowrap}
+.pe-dep-note{flex:1 1 160px;font-size:0.74rem;color:var(--muted);min-width:0}
+.pe-dep-msg{font-size:0.76rem;flex:0 0 auto}
+.pe-dep-msg.ok{color:var(--good,#15803d)}
+.pe-dep-msg.bad{color:#b91c1c}
+.pe-deps-empty{margin:6px 10px;font-size:0.82rem;color:var(--muted)}
+.pe-deps-total{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:6px;font-size:0.8rem;font-variant-numeric:tabular-nums}
+.pe-dep-db{color:var(--muted)}
+
+/* t137u: narrow chart header — wrap so Title gets its own full-width line instead of being squeezed */
+.pe-chart-box{container-type:inline-size}
+@container (max-width:560px){
+  .pe-chart-top{flex-wrap:wrap}
+  .pe-chart-top label:nth-of-type(1){order:1;flex:1 1 auto;min-width:0;max-width:215px}
+  .pe-chart-top label:nth-of-type(1) input{flex:1 1 100px;width:100px;min-width:90px;max-width:none}
+  .pe-chart-actions{order:2}
+  .pe-chart-top label:nth-of-type(2){order:3;flex:1 1 100%;min-width:0}
+  .pe-chart-top label:nth-of-type(2) input{flex:1 1 auto;width:100%;min-width:0}
+}
+
+/* t138u: narrow axis rows — axis name + gear/x on the first line (name keeps room for "Temperature"),
+   metric pills and + on their own line below, pills keep their full id */
+@container (max-width:560px){
+  .pe-axis-row{flex-wrap:wrap}
+  .pe-axis-row .pe-axis-name{order:1;flex:1 1 0;min-width:0;max-width:none}
+  .pe-axis-row .pe-axis-name input{flex:1 1 auto;width:auto;min-width:100px;max-width:220px}
+  .pe-axis-row .pe-axis-actions{order:2}
+  .pe-axis-row .pe-axis-metrics{order:3;flex:1 1 100%;flex-wrap:wrap;overflow:visible}
+  .pe-axis-row .pe-mchip{flex:0 0 auto;max-width:100%}
+  .pe-axis-row .pe-mchip-id{max-width:none}
+}
+
+/* t141u-b: dependency interval control uses the stopwatch icon, Enter to apply */
+.pe-dep-sw{display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
+.pe-dep-sw-ic{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* t150u: Manage pages / Manage sensors / Manage controllers share one outer inset (same 14px as Home) */
+body[data-page="page-editor"] .pe-main.pe-manager,
+body[data-page="sensors"] .pe-main.pe-manager,
+body[data-page="controllers"] .pe-main.pe-manager{width:auto;align-self:stretch;max-width:none;margin:14px 0;padding:0 14px;box-sizing:border-box;
+  background:transparent;border:0;gap:10px;overflow:hidden;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+@media (max-width:760px){
+  body[data-page="page-editor"] .pe-main.pe-manager,
+  body[data-page="sensors"] .pe-main.pe-manager,
+  body[data-page="controllers"] .pe-main.pe-manager{overflow-y:auto;overflow-x:hidden;margin:10px 0;padding:0 10px}
+}
+/* t150u: About button + popup, same look as Manage sensors */
+.sd-about{font-size:12px;padding:2px 8px;line-height:1.3;color:var(--muted)}
+.pe-mgr-head .sd-about{font-size:13px;padding:4px 10px;color:var(--ink)}
+.sd-about-box{width:min(620px,100%)}
+.sd-about-body{font-size:0.86rem;line-height:1.5;display:flex;flex-direction:column;gap:8px}
+.sd-about-body p{margin:0}
+/* t150u: detail header unified on the Manage sensors style: title + one muted info line left, buttons right, same row */
+.pe-detail .pe-head{align-items:center}
+.pe-head .sd-model .hm-badge{margin-left:2px;vertical-align:middle}
+.pe-head-l,.sd-head-l{min-width:0}
+/* t150u: 3-line rows in the Pages list (title / N metrics · M plots / id), like the Sensors list */
+.pe-pli-sum{font-size:12px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* t154u: About popups — bold subtitles + bullet lists */
+.sd-about-body{gap:4px}
+.sd-about-body .sd-about-h{margin:8px 0 2px;font-size:0.9rem;font-weight:700;color:var(--ink)}
+.sd-about-body .sd-about-h:first-child{margin-top:0}
+.sd-about-body .sd-about-ul{margin:0 0 4px;padding-left:1.2em}
+.sd-about-body .sd-about-ul li{margin:1px 0}
+.sd-about-body .sd-about-ul li::marker{color:var(--muted)}
+.pe-card-head .sd-about{margin-left:auto}
+.pe-card-head .pe-add-row .sd-about{margin-left:0}
+
+/* t162u: metric reorder drag handle */
+#peMetricsTable .pe-grip-col{width:16px;min-width:16px;padding-left:2px;padding-right:0;text-align:center}
+#peMetricsTable td.pe-grip-col{vertical-align:middle}
+.pe-grip{display:inline-grid;grid-template-columns:repeat(2,3px);grid-auto-rows:3px;gap:2px;padding:4px 3px;
+  cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;opacity:.75}
+.pe-grip i{display:block;width:3px;height:3px;border-radius:50%;background:var(--muted)}
+.pe-grip:hover{opacity:1}
+.pe-grip:active{cursor:grabbing}
+body.pe-reordering{cursor:grabbing;user-select:none;-webkit-user-select:none}
+#peMetricsBody tr.pe-dragging{opacity:.45}
+#peMetricsBody tr.pe-drop-before>td{box-shadow:inset 0 2px 0 0 var(--accent)}
+#peMetricsBody tr.pe-drop-after>td{box-shadow:inset 0 -2px 0 0 var(--accent)}
+
+/* t163u: drop indicator for Plots and Layouts boxes (Metrics rows use the td rules above) */
+#peChartsList .pe-chart-box.pe-drop-before,#peLayoutsList .pe-layout-box.pe-drop-before{box-shadow:0 -2px 0 0 var(--accent),inset 0 2px 0 0 var(--accent)}
+#peChartsList .pe-chart-box.pe-drop-after,#peLayoutsList .pe-layout-box.pe-drop-after{box-shadow:0 2px 0 0 var(--accent),inset 0 -2px 0 0 var(--accent)}
+#peChartsList .pe-chart-box.pe-dragging,#peLayoutsList .pe-layout-box.pe-dragging{opacity:.45}
+.pe-chart-top>.pe-grip,.pe-layout-top>.pe-grip{flex:0 0 auto;align-self:center}

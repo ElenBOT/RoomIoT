@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1" id="vpMeta">
+<script>
+(function(){
+  try{
+    if(!window.__roomDeviceW) window.__roomDeviceW=window.innerWidth||(screen&&screen.width)||390;
+    var q=null;
+    try{ q=new URLSearchParams(location.search).get("desktop"); }catch(e){}
+    var on=(q==="1"||q==="on"||q==="true")?true:(q==="0"||q==="off"||q==="false")?false:(localStorage.getItem("desktopPreview")==="1");
+    if(!on) return;
+    document.documentElement.setAttribute("data-desktop-preview","1");
+    var s=window.__roomDeviceW/1920;
+    if(!(s>0)) s=0.2;
+    if(s>1) s=1;
+    if(s<0.1) s=0.1;
+    s=Math.round(s*1000)/1000;
+    var m=document.getElementById("vpMeta")||document.querySelector('meta[name="viewport"]');
+    if(m) m.setAttribute("content","width=1920, initial-scale="+s+", minimum-scale=0.1, maximum-scale=10, user-scalable=yes");
+  }catch(e){}
+})();
+</script>
+
+<link rel="icon" href="data:,">
+<title>Room IoT — AC Remote</title>
+<script>
+try{const t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}
+
+</script>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="nav.css">
+<script src="i18n.js"></script>
+<script src="shared-ui.js" defer></script>
+<script src="common.js" defer></script>
+<style>
+/* t152u: placeholder page — the old AC-only remote UI is kept in git history */
+.under-dev{flex:1 1 auto;display:flex;align-items:center;justify-content:center;text-align:center;
+  padding:24px;color:var(--muted);font-size:28px;font-weight:500;letter-spacing:.01em}
+</style>
+</head>
+<body data-page="irctl">
+<header>
+  <div class="header-bar">
+    <div class="brand" data-i18n="title">Room IoT</div>
+    <div class="sp"></div>
+    <span id="dot" title="connection">●</span>
+    <span class="muted" id="clock"></span>
+    <button type="button" id="themeBtn" title="theme">🌙</button>
+    <select id="langSel">
+      <option value="en">EN</option>
+    </select>
+
+  <nav class="pagenav" aria-label="Pages"><a href="home.html" class="nav-home" data-dev="home" title="Home" aria-label="Home"><svg viewBox="0 0 24 24" class="nav-ic nav-house" aria-hidden="true"><path d="M3.5 10.6 12 3.8l8.5 6.8"></path><path d="M6 9.2V19.5a.5.5 0 0 0 .5.5H10v-5.2h4V20h3.5a.5.5 0 0 0 .5-.5V9.2"></path></svg><span class="nav-tx">Home</span></a><a href="page.html?id=temp-humidity">Temp &amp; Humidity</a><a href="page.html?id=air-quality">Air Quality</a><a href="page.html?id=light">Light</a><a href="page.html?id=aht21-combo">AHT21 Combo</a><a href="ir-ac.html">AC Remote</a></nav>
+  <script src="nav.js"></script>
+  </div>
+</header>
+
+<main class="under-dev"><p>Under development</p></main>
+</body>
+</html>

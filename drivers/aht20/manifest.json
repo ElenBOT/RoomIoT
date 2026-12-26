@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "aht20",
+  "model": "AHT20",
+  "vendor": "Aosong (ASAIR)",
+  "default_name": "AHT20 room sensor",
+  "category": "temp_hum",
+  "color": "#0e7490",
+  "summary": "Standalone AHT20 temperature & humidity sensor on I2C1, on a 20-30 cm lead away from the board's heat. This is the room temperature / humidity sensor (Temp & Humidity page, /api/*, AC detection).",
+  "protocol": "i2c",
+  "bus": "/dev/i2c-1",
+  "bus_num": 1,
+  "speed_khz": 100,
+  "address": "0x38",
+  "address_fixed": true,
+  "overlay": "i2c1",
+  "pins": [
+    {
+      "header_pin": 17,
+      "gpio": null,
+      "signal": "3V3",
+      "wire": "VCC of the AHT20 board"
+    },
+    {
+      "header_pin": 20,
+      "gpio": null,
+      "signal": "GND",
+      "wire": "GND of the AHT20 board (pin 14 is GND as well)"
+    },
+    {
+      "header_pin": 18,
+      "gpio": "PA18",
+      "signal": "SCL",
+      "bus_fn": "TWI1_SCK (I2C1 SCL) → SCL (SCK1)"
+    },
+    {
+      "header_pin": 16,
+      "gpio": "PA19",
+      "signal": "SDA",
+      "bus_fn": "TWI1_SDA (I2C1 SDA) → SDA (SDA1)"
+    }
+  ],
+  "supply_v": 3.3,
+  "sampling": {
+    "default_s": 60,
+    "min_s": 2,
+    "max_s": 3600
+  },
+  "driver": {
+    "kind": "c_plugin",
+    "plugin_c": "sensord/templates/aht20_i2c.c",
+    "template": "aht20_i2c",
+    "align": false,
+    "libs": "",
+    "depends_on": [],
+    "pool_file": "/run/sensor_ctx/aht20.json",
+    "runs_in": "sensord (one process per sensor, startup() once, acquire() every interval)"
+  },
+  "readings": [
+    {
+      "key": "temp",
+      "label": "Temperature",
+      "unit": "°C",
+      "digits": 1,
+      "range": [
+        -40,
+        85
+      ],
+      "accuracy": "±0.3 °C typ. (±0.5 °C max, 0-65 °C)",
+      "resolution": "0.01 °C",
+      "color": "#e0663d",
+      "notes": "20-bit raw value → T = raw / 2^20 × 200 − 50."
+    },
+    {
+      "key": "hum",
+      "label": "Humidity",
+      "unit": "%RH",
+      "digits": 1,
+      "range": [
+        0,
+        100
+      ],
+      "accuracy": "±2 %RH typ. (±3 %RH max, 20-80 %RH)",
+      "resolution": "0.024 %RH",
+      "color": "#2f7fd1",
+      "notes": "20-bit raw value → RH = raw / 2^20 × 100."
+    }
+  ],
+  "derived_py": "def derive(raw):\n    t = raw[\"temp\"]      # °C\n    rh = raw[\"hum\"]      # %RH\n    if t is None or rh is None:\n        return None\n    # water vapour pressure (hPa), Magnus form\n    e = (rh / 100.0) * 6.105 * math.exp(17.27 * t / (237.7 + t))\n    # Apparent temperature (Steadman / Australian BoM), indoor so wind = 0\n    return round(t + 0.33 * e - 4.0, 2)\n",
+  "derived_meta": {
+    "feels_like": {
+      "label": "Feels like",
+      "unit": "°C",
+      "digits": 1,
+      "color": "#0f766e"
+    }
+  },
+  "notes": [
+    "Same fixed address 0x38 as the AHT21 on the combo board, so it must sit on a different bus (I2C1).",
+    "Mounted on a lead away from the Orange Pi and the ENS160 heater: measures the real room air, so no offset is needed.",
+    "Needs the i2c1 overlay in /boot/armbianEnv.txt (root, then a manual power cycle) and op0 in group i2c."
+  ],
+  "datasheet_notes": [
+    "Power-on: wait ≥ 40 ms, read status (0x71); if bit 3 (CAL) is 0 send 0xBE 0x08 0x00.",
+    "Measure: send 0xAC 0x33 0x00, wait ≥ 80 ms, read 7 bytes: status, 20-bit RH, 20-bit T, CRC-8.",
+    "CRC-8: polynomial 0x31, init 0xFF. Status bit 7 = busy.",
+    "Self-heating is negligible at one measurement per minute (≈ 1 µA average)."
+  ]
+}

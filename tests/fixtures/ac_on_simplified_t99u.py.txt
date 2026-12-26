@@ -1,0 +1,140 @@
+"""Built-in detector: Detect AC On intervals from temperature & humidity."""
+import math
+
+META = {
+    "name": "Detect AC On",
+    "description": "Detects air-conditioning cooling and dehumidifying intervals from temperature and humidity drops.",
+    "required_metrics": ["temp", "hum"],
+}
+
+
+def _abs_hum(t, rh):
+    # Absolute humidity (g/m^3)
+    es = 6.112 * math.exp((17.67 * t) / (t + 243.5))
+    return (es * rh * 2.1674) / (273.15 + t)
+
+
+def _find_series(series, suffix, by_source=None):
+    # t100u: prefer the page metric whose sensor source is <sensor>.<suffix>
+    for src, key in (by_source or {}).items():
+        if (src == suffix or src.endswith("." + suffix)) and series.get(key):
+            return series[key]
+    if suffix in series:
+        return series[suffix]
+    for k, pts in series.items():
+        if k.endswith("." + suffix) or k == suffix:
+            return pts
+    return []
+
+
+def detect(data, params=None):
+    params = params or {}
+    drop_c = float(params.get("min_drop_c", 0.8))
+    min_dur_s = int(params.get("min_duration_s", 600))
+    merge_gap_s = int(params.get("merge_gap_s", 900))
+    win = int(params.get("smooth_window", 3))
+
+    series = data.get("series") or {}
+    t_pts = _find_series(series, "temp", data.get("by_source"))
+    h_pts = _find_series(series, "hum", data.get("by_source"))
+
+    if len(t_pts) < 4:
+        return {"intervals": [], "summary": "Insufficient temperature data"}
+
+    # Align humidity to temperature timestamps if available
+    h_map = {}
+    for pt in h_pts:
+        if len(pt) >= 2 and pt[1] is not None:
+            h_map[int(pt[0])] = float(pt[1])
+
+    rows = []
+    for pt in t_pts:
+        if len(pt) < 2 or pt[1] is None:
+            continue
+        ts = int(pt[0])
+        tv = float(pt[1])
+        hv = h_map.get(ts)
+        rows.append((ts, tv, hv))
+
+    if len(rows) < 4:
+        return {"intervals": [], "summary": "Insufficient temperature data"}
+
+    # Simple moving average on temperature
+    n = len(rows)
+    sm = []
+    for i in range(n):
+        lo = max(0, i - win // 2)
+        hi = min(n, i + win // 2 + 1)
+        sm.append(sum(rows[j][1] for j in range(lo, hi)) / (hi - lo))
+
+    # Detect sustained cooling runs: local peak -> drop >= drop_c -> recovery
+    raw_runs = []
+    in_run = False
+    run_start = 0
+    peak_t = sm[0]
+    trough_t = sm[0]
+    trough_idx = 0
+
+    for i in range(1, n):
+        ts = rows[i][0]
+        dt = ts - rows[i - 1][0]
+        if dt > 3600:
+            if in_run and (rows[trough_idx][0] - rows[run_start][0]) >= min_dur_s:
+                raw_runs.append([rows[run_start][0], rows[trough_idx][0]])
+            in_run = False
+            peak_t = sm[i]
+            trough_t = sm[i]
+            trough_idx = i
+            continue
+
+        if not in_run:
+            if sm[i] > peak_t:
+                peak_t = sm[i]
+                run_start = i
+            elif (peak_t - sm[i]) >= drop_c:
+                in_run = True
+                trough_t = sm[i]
+                trough_idx = i
+        else:
+            if sm[i] < trough_t:
+                trough_t = sm[i]
+                trough_idx = i
+            elif (sm[i] - trough_t) >= max(0.5, drop_c * 0.6):
+                if (rows[trough_idx][0] - rows[run_start][0]) >= min_dur_s:
+                    raw_runs.append([rows[run_start][0], rows[trough_idx][0]])
+                in_run = False
+                peak_t = sm[i]
+                run_start = i
+
+    if in_run and (rows[trough_idx][0] - rows[run_start][0]) >= min_dur_s:
+        raw_runs.append([rows[run_start][0], rows[trough_idx][0]])
+
+    # Merge nearby runs
+    merged = []
+    for s, e in raw_runs:
+        if merged and (s - merged[-1][1]) <= merge_gap_s:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+
+    # Optional AH confirmation note
+    intervals = []
+    total_s = 0
+    for s, e in merged:
+        dur = max(0, e - s)
+        total_s += dur
+        mins = dur // 60
+        intervals.append({
+            "start": s,
+            "end": e,
+            "label": "AC On (%dm)" % mins,
+            "color": "rgba(14, 165, 233, 0.18)",
+        })
+
+    if not intervals:
+        return {"intervals": [], "summary": "No AC intervals detected"}
+    hrs = total_s / 3600.0
+    return {
+        "intervals": intervals,
+        "summary": "%d interval%s (%.1fh total)" % (len(intervals), "s" if len(intervals) != 1 else "", hrs),
+    }

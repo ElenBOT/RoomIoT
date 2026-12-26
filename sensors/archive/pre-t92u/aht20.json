@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "id": "aht20",
+  "name": "AHT20 room sensor",
+  "model": "AHT20",
+  "vendor": "Aosong (ASAIR)",
+  "notes": "Standalone AHT20 on I2C1 (PA18 SCL / PA19 SDA, header pins 18 / 16), address 0x38, on a 20-30 cm lead away from the board. Read by the C plugin in sensord. This is the room temperature / humidity sensor of the Temp & Humidity page.",
+  "kind": "sensor",
+  "device_type": "temp_hum",
+  "mode": "real",
+  "protocol": {
+    "type": "i2c",
+    "bus": 1,
+    "address": 56,
+    "speed_khz": 100
+  },
+  "pins": [],
+  "sampling": {
+    "interval_s": 60,
+    "min_s": 2,
+    "max_s": 3600
+  },
+  "values": [
+    {
+      "key": "temp",
+      "label": "Temperature",
+      "unit": "°C",
+      "min": -40,
+      "max": 85,
+      "decimals": 1,
+      "color": "#e0663d",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"temp\")\n",
+      "get": "def get():\n    # offset in °C added to the raw AHT20 value; 0.0 = raw.\n    # The AHT20 sits away from the board, so it normally needs no correction; compare it\n    # with a reference thermometer and put the difference here if it does.\n    offset = 0.0\n    return rnd(ctx[\"aht20\"][\"temp\"] + offset, 2)\n"
+    },
+    {
+      "key": "hum",
+      "label": "Humidity",
+      "unit": "%RH",
+      "min": 0,
+      "max": 100,
+      "decimals": 1,
+      "color": "#2f7fd1",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"hum\")\n",
+      "get": "def get():\n    return ctx[\"aht20\"][\"hum\"]\n"
+    },
+    {
+      "key": "feels_like",
+      "label": "Feels like",
+      "unit": "°C",
+      "min": -10,
+      "max": 60,
+      "decimals": 1,
+      "color": "#0f766e",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"feels_like\")\n",
+      "get": "def get():\n    # uses the temp reading (with its offset) and the humidity\n    return rnd(apparent_temp(value(\"aht20.temp\"), ctx[\"aht20\"][\"hum\"]), 1)\n"
+    }
+  ],
+  "script": "# AHT20: trigger 0xAC 0x33 0x00, wait 80 ms, read 7 bytes:\n# status, 20-bit humidity, 20-bit temperature, CRC-8 (poly 0x31, init 0xFF).\n\ndef read(ctx):\n    addr = ctx[\"protocol\"][\"address\"]\n    i2c.write(addr, [0xAC, 0x33, 0x00])\n    sleep_ms(80)\n    b = i2c.read_raw(addr, 7)\n    if b[0] & 0x80:\n        fail(\"sensor busy\")\n    if crc8(b[0:6]) != b[6]:\n        fail(\"CRC mismatch\")\n    hr = (b[1] << 12) | (b[2] << 4) | (b[3] >> 4)\n    tr = ((b[3] & 0x0F) << 16) | (b[4] << 8) | b[5]\n    hum = hr / 1048576 * 100\n    temp = tr / 1048576 * 200 - 50\n    return {\"temp\": rnd(temp, 1), \"hum\": rnd(hum, 1), \"feels_like\": rnd(apparent_temp(temp, hum), 1)}\n",
+  "test": {
+    "mock": {
+      "i2c": {
+        "0x38": {
+          "raw": [
+            28,
+            148,
+            253,
+            245,
+            247,
+            206,
+            35
+          ]
+        }
+      }
+    }
+  },
+  "color": "#0e7490",
+  "c": {
+    "source": "custom",
+    "startup": "#define BUS 1\n#define ADDR 0x38           /* fixed address 0x38; the AHT21 combo board has the same one but is on I2C0 (a different bus) */\nstatic int fd = -1;\n\n/* CRC-8, polynomial 0x31 (x^8 + x^5 + x^4 + 1), init 0xFF - from the AHT2x datasheet */\nstatic uint8_t crc8(const uint8_t *d, int n) {\n    uint8_t c = 0xFF;\n    for (int i = 0; i < n; i++) {\n        c ^= d[i];\n        for (int b = 0; b < 8; b++) c = (c & 0x80) ? (uint8_t)((c << 1) ^ 0x31) : (uint8_t)(c << 1);\n    }\n    return c;\n}\n\nint startup(void) {\n    fd = i2c_open(BUS, ADDR);\n    if (fd < 0) return ctx_error(\"cannot open /dev/i2c-%d\", BUS);\n    sleep_ms(40);                         /* >= 40 ms after power-on */\n    uint8_t q = 0x71, st = 0;             /* read the status byte */\n    if (i2c_write_read(fd, &q, 1, &st, 1)) return ctx_error(\"AHT20 did not ACK at 0x%02x\", ADDR);\n    if (!(st & 0x08)) {                   /* bit 3 = calibration coefficients loaded */\n        uint8_t init[3] = {0xBE, 0x08, 0x00};\n        if (i2c_write(fd, init, 3)) return ctx_error(\"init command failed\");\n        sleep_ms(10);\n        if (i2c_write_read(fd, &q, 1, &st, 1) || !(st & 0x08))\n            return ctx_error(\"calibration bit not set (status 0x%02x)\", st);\n    }\n    log_msg(\"AHT20 ready, status 0x%02x\", st);\n    return SENSOR_OK;\n}\n",
+    "acquire": "int acquire(void) {\n    uint8_t cmd[3] = {0xAC, 0x33, 0x00}, b[7];   /* trigger one measurement */\n    if (i2c_write(fd, cmd, 3)) return ctx_error(\"trigger failed\");\n    sleep_ms(80);                                 /* conversion takes ~75 ms */\n    for (int i = 0; ; i++) {\n        if (i2c_read(fd, b, 7)) return ctx_error(\"read failed\");\n        if (!(b[0] & 0x80)) break;                /* bit 7 = busy */\n        if (i >= 5) return ctx_error(\"sensor still busy\");\n        sleep_ms(20);\n    }\n    ctx_set_raw(\"%02x %02x %02x %02x %02x %02x %02x\", b[0], b[1], b[2], b[3], b[4], b[5], b[6]);\n    if (crc8(b, 6) != b[6]) return ctx_error(\"CRC mismatch (got 0x%02x, want 0x%02x)\", b[6], crc8(b, 6));\n    /* 20-bit humidity, then 20-bit temperature */\n    uint32_t rh = ((uint32_t)b[1] << 12) | ((uint32_t)b[2] << 4) | (b[3] >> 4);\n    uint32_t tr = ((uint32_t)(b[3] & 0x0F) << 16) | ((uint32_t)b[4] << 8) | b[5];\n    ctx_set(\"temp\", rnd(tr * 200.0 / 1048576.0 - 50.0, 2));\n    ctx_set(\"hum\", rnd(rh * 100.0 / 1048576.0, 2));\n    return SENSOR_OK;\n}\n",
+    "template": "aht20_i2c",
+    "libs": "",
+    "enabled": true,
+    "align": false
+  }
+}

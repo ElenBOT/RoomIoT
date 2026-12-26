@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "id": "ac",
+  "type": "ir_ac",
+  "model": "IR LED driven by an S8050 NPN transistor",
+  "summary": "Infrared transmitter for the AC remote: PA6 drives an S8050 NPN transistor that switches the IR LED.",
+  "protocol": "gpio",
+  "gpio": "PA6",
+  "header_pin": 7,
+  "supply_v": 3.3,
+  "wired": true,
+  "software": "IR transmit is not implemented yet: commands from the AC Remote page are only logged (dry-run).",
+  "circuit": [
+    "S8050 NPN: emitter → GND",
+    "S8050 base → 1 kΩ → PA6 (header pin 7)",
+    "S8050 collector → 22 Ω → IR LED cathode; IR LED anode → 3.3 V",
+    "PA6 high turns the IR LED on, PA6 low turns it off"
+  ],
+  "pins": [
+    {
+      "header_pin": 7,
+      "gpio": "PA6",
+      "signal": "IR out",
+      "wire": "PA6 → 1 kΩ → base of the S8050 (PWM1 pin, used as a plain GPIO output)"
+    },
+    {
+      "header_pin": 1,
+      "gpio": null,
+      "signal": "3V3",
+      "wire": "3.3 V → IR LED anode (pin 17 is 3.3 V as well)"
+    },
+    {
+      "header_pin": 6,
+      "gpio": null,
+      "signal": "GND",
+      "wire": "GND → emitter of the S8050 (pin 9 / 14 / 20 / 25 are also GND)"
+    },
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "1 kΩ",
+      "wire": "Base resistor between PA6 and the S8050 base"
+    },
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "22 Ω",
+      "wire": "Series resistor between the S8050 collector and the IR LED cathode"
+    }
+  ]
+}

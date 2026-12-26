@@ -1,0 +1,734 @@
+/* t92u: Sensors page (sensors.html) — manifest-driven, no code editing.
+   Data: GET /hub/drivers (drivers/<id>/manifest.json + data/sensor_prefs.json + live pool doc + sensord runtime).
+   Basic view (default): display name, sampling interval, enabled, live readings, and the sensor's
+   def derive(raw) -> dict (t93u; numbers or strings): Test runs it on the live raw sample
+   (POST /hub/drivers/<id>/preview), Save stores it (PUT …/prefs derived_py), Reset uses the manifest default.
+   Advanced view: read-only hardware & wiring, raw reading specs, sensord runtime and the shared RAM pool file.
+   All server text is put in the page with textContent. */
+(function(G){
+"use strict";
+const T={en:{sdTitle:"Manage sensors"}};
+const I=G.I18N; if(I){ for(const l of Object.keys(T)) Object.assign(I[l]||(I[l]={}), T[l]); }
+const STATUS={working:"Working", starting:"Starting", disconnected:"Disconnected", disabled:"Disabled"};
+const doc=()=>G.document;
+const $=s=>doc().querySelector(s);
+function el(tag,cls,txt){ const e=doc().createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=String(txt); return e; }
+function ago(s){ if(s==null||!isFinite(s)) return "–"; s=Math.max(0,Math.round(s)); if(s<60) return s+"s ago"; if(s<3600) return Math.floor(s/60)+"m "+(s%60)+"s ago"; return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m ago"; }
+function fmtVal(v,digits){ if(typeof v==="string") return v; if(v==null||typeof v!=="number"||!isFinite(v)) return "–"; return digits!=null?v.toFixed(digits):String(v); }
+function statusOf(d){ return d&&STATUS[d.status]?d.status:"disconnected"; }
+/* one-line live summary for the list, e.g. "30.5 °C · 59.6 %RH" */
+function summary(d){
+  const parts=[];
+  for(const r of (d.readings||[]).slice(0,3)){ const c=(d.computed||{})[r.key]; const v=c?c.value:(d.live&&d.live.values?d.live.values[r.key]:null);
+    if(r.key==="validity") continue; parts.push(fmtVal(v,r.digits)+(r.unit?" "+r.unit:"")); }
+  return parts.join(" · ");
+}
+/* rows of the live table: raw readings then derived readings */
+function liveRows(d, now){
+  const rows=[], ts0=d.live&&d.live.ts;
+  for(const r of d.readings||[]){ const c=(d.computed||{})[r.key]; const v=c?c.value:(d.live&&d.live.values?d.live.values[r.key]:null); const ts=c&&c.ts||ts0;
+    rows.push({key:r.key, label:r.label||r.key, unit:r.unit||"", digits:r.digits, kind:"raw", value:v, age:ts?now-ts:null}); }
+  const items=itemsOf(d);
+  items.forEach((x,i)=>{ const c=(d.computed||{})[x.key]; const ts=c&&c.ts;
+    rows.push({key:x.key, label:x.label||x.key, unit:x.unit||"", digits:x.digits, kind:"derived", idx:i, value:c?c.value:null, age:ts?now-ts:null}); });
+  if(EDIT&&EDIT.id===d.id) EDIT.rows.forEach((x,i)=>rows.push({key:x.key, label:x.label||"", unit:x.unit||"", kind:"editing", idx:i, value:null, age:null}));
+  return rows;
+}
+/* Python-ish repr of the dict derive() returned, e.g. {"feels_like": 34.82, "air_quality": "Good"} */
+function showDict(o){ if(o==null) return "None"; const e=Object.entries(o); if(!e.length) return "{}";
+  return "{"+e.map(([k,v])=>JSON.stringify(k)+": "+(v==null?"None":typeof v==="string"?JSON.stringify(v):String(v))).join(", ")+"}"; }
+
+let DATA=null, SEL=null, VIEW="basic", DRAFT=null, DIRTY=false, TIMER=null;
+let EDIT=null;            /* t116u: unsaved "+ Derived" rows of the selected sensor {id, rows:[{key,label,unit,code}]} */
+const RID_RE=/^[A-Za-z_][A-Za-z0-9_]*$/;
+const NEW_CODE="def derive(raw):\n    return None\n";
+function newCodeFor(d){ const k=d&&d.readings&&d.readings[0]?d.readings[0].key:null; return k?'def derive(raw):\n    return raw["'+k+'"]\n':NEW_CODE; }
+function itemsOf(d){
+  if(d&&DRAFT&&DRAFT.id===d.id&&Array.isArray(DRAFT.items)) return DRAFT.items;
+  return itemsOfSaved(d);
+}
+function itemsOfSaved(d){
+  if(d&&Array.isArray(d.derived_items)) return d.derived_items.map(x=>Object.assign({}, x, {digits:(d.derived||[]).find(y=>y.key===x.key)?.digits}));
+  return (d&&d.derived||[]).map(x=>Object.assign({}, x, {code:d.derived_py||""}));
+}
+function cur(){ return DATA&&DATA.drivers.find(d=>d.id===SEL)||null; }
+async function api(url, method, body){
+  const r=await fetch(url,{method:method||"GET", cache:"no-store", headers:body?{"Content-Type":"application/json"}:undefined, body:body?JSON.stringify(body):undefined});
+  let j=null; try{ j=await r.json(); }catch(e){ j={ok:false,error:"HTTP "+r.status}; }
+  if(!r.ok&&j&&j.ok!==false) j.ok=false;
+  if(!r.ok&&!j.error) j.error="HTTP "+r.status;
+  return j;
+}
+async function load(force){
+  const j=await api("/hub/drivers");
+  if(!j||!j.ok){ const w=$("#sdWarn"); w.hidden=false; w.textContent="Could not load sensors: "+((j&&j.error)||"no answer"); return; }
+  DATA=j;
+  if(!SEL||!cur()){ let q=null; try{ q=new URLSearchParams(location.search).get("id"); }catch(e){} SEL=(q&&j.drivers.some(d=>d.id===q))?q:(j.drivers[0]&&j.drivers[0].id); }
+  const w=$("#sdWarn"); w.hidden=!(j.warnings&&j.warnings.length); w.textContent=(j.warnings||[]).join(" · ");
+  $("#sdSum").textContent=j.drivers.length+" sensors · sensord "+(j.sensord&&j.sensord.running?"running (pid "+j.sensord.pid+")":"not running");
+  renderList();
+  if(force||!$("#sdPanel")||$("#sdPanel").dataset.id!==SEL){ if(force){ const d=cur(); if(d) resetDraft(d); } renderPanel(); } else refreshLive();
+  doc().body.dataset.sdReady="1";
+}
+function renderList(){
+  const box=$("#sdList"); box.textContent="";
+  for(const d of DATA.drivers){
+    const st=statusOf(d);
+    const b=el("button","hm-li sd-li st-"+st+(d.id===SEL?" on":"")); b.type="button"; b.dataset.id=d.id; b.setAttribute("role","listitem");
+    const a=el("div","hm-li-a"); a.appendChild(el("b","hm-li-model",d.model)); a.appendChild(el("span","hm-li-sub",d.name));
+    a.appendChild(el("span","sd-li-sum",summary(d))); b.appendChild(a);
+    b.appendChild(el("span","hm-badge st-"+st,STATUS[st]));
+    b.onclick=async()=>{ if(d.id===SEL) return; if(!(await confirmLeave())) return;
+      SEL=d.id; DRAFT=null; EDIT=null; DIRTY=false;
+      try{ history.replaceState(null,"","sensors.html?id="+encodeURIComponent(d.id)); }catch(e){} renderList(); renderPanel(); };
+    box.appendChild(b);
+  }
+}
+function sec(title, id){ const s=el("section","sd-sec"); if(id) s.id=id; s.appendChild(el("h3","sd-h3",title)); return s; }
+function kvTable(rows){ const t=el("table","sd-kv"); for(const [k,v] of rows){ if(v==null||v==="") continue; const tr=el("tr"); tr.appendChild(el("th",null,k)); const td=el("td"); if(v instanceof G.Node) td.appendChild(v); else td.textContent=String(v); tr.appendChild(td); t.appendChild(tr); } return t; }
+function table(head, rows, cls){ const t=el("table","sd-tbl"+(cls?" "+cls:"")); const h=el("tr"); head.forEach(x=>h.appendChild(el("th",null,x))); const th=el("thead"); th.appendChild(h); t.appendChild(th);
+  const tb=el("tbody"); for(const r of rows){ const tr=el("tr"); r.forEach(x=>{ const td=el("td"); if(x instanceof G.Node) td.appendChild(x); else td.textContent=x==null?"–":String(x); tr.appendChild(td); }); tb.appendChild(tr); } t.appendChild(tb); return t; }
+function field(label, input, help){ const f=el("label","sd-f"); f.appendChild(el("span","sd-fl",label)); f.appendChild(input); if(help) f.appendChild(el("span","sd-help",help)); return f; }
+function msgEl(id){ const m=el("span","hm-msg"); m.id=id; m.setAttribute("role","status"); return m; }
+function setMsg(id, text, kind){ const m=$("#"+id); if(m){ m.textContent=text||""; m.className="hm-msg"+(kind?" hm-"+kind:""); } }
+
+/* ---------------- t146u: draft (Save changes / Cancel) ---------------- */
+function snapshot(d){
+  return {id:d.id, name:d.name||"", description:d.description||"", enabled:!!d.enabled, interval:String(d.sampling.interval_s),
+          items:itemsOfSaved(d).map(cleanItem)};
+}
+function resetDraft(d){ DRAFT=d?snapshot(d):null; EDIT=d?{id:d.id, rows:[]}:null; }
+function isDirty(){
+  const d=cur(); if(!d||!DRAFT||DRAFT.id!==d.id) return false;
+  const b=snapshot(d);
+  if(DRAFT.name.trim()!==b.name || (DRAFT.description||"").trim()!==b.description || DRAFT.enabled!==b.enabled || String(DRAFT.interval).trim()!==b.interval) return true;
+  if(JSON.stringify(DRAFT.items.map(cleanItem))!==JSON.stringify(b.items)) return true;
+  if(EDIT&&EDIT.id===d.id&&EDIT.rows.length) return true;
+  return false;
+}
+function markDirty(){
+  const on=isDirty();
+  const p=$("#sdPanel"); if(p) p.classList.toggle("sd-dirty", on);
+  const s=$("#sdSaveBtn"), c=$("#sdCancelBtn");
+  if(s) s.classList.toggle("sd-has-changes", on);
+  if(c) c.disabled=false;
+  const m=$("#sdSaveMsg");
+  if(m && on && !m.classList.contains("hm-bad")) setMsg("sdSaveMsg","Unsaved changes","info");
+  if(m && !on && m.textContent==="Unsaved changes") setMsg("sdSaveMsg","","");
+}
+function syncDraftFromForm(){
+  if(!DRAFT) return;
+  const nm=$("#sdName"), ds=$("#sdDesc"), iv=$("#sdInterval");
+  if(nm) DRAFT.name=nm.value;
+  if(ds) DRAFT.description=ds.value;
+  if(iv) DRAFT.interval=iv.value;
+}
+function validateDraft(d){
+  syncDraftFromForm();
+  const n=Math.round(Number(DRAFT.interval));
+  if(String(DRAFT.interval).trim()===""||!isFinite(n)||n!==Number(DRAFT.interval)||!(n>=d.sampling.min_s&&n<=d.sampling.max_s))
+    return "Interval must be a whole number of seconds from "+d.sampling.min_s+" to "+d.sampling.max_s;
+  if(DRAFT.name.trim().length>48) return "Name must be at most 48 characters";
+  if((DRAFT.description||"").trim().length>200) return "Description must be at most 200 characters";
+  if(EDIT&&EDIT.id===d.id&&EDIT.rows.length) return "Finish the new derived reading (click its Value cell) or delete it first";
+  const raw=new Set((d.readings||[]).map(r=>r.key)), seen=new Set();
+  for(const it of DRAFT.items){
+    const k=String(it.key||"").trim();
+    if(!RID_RE.test(k)) return "Reading ID '"+k+"': letters, digits and _ only; cannot start with a digit";
+    if(raw.has(k)) return "Reading ID '"+k+"' is a raw reading of this sensor";
+    if(seen.has(k)) return "Reading ID '"+k+"' is used twice";
+    seen.add(k);
+  }
+  return null;
+}
+async function saveChanges(){
+  const d=cur(); if(!d||!DRAFT) return false;
+  const err=validateDraft(d);
+  if(err){ setMsg("sdSaveMsg",err,"bad"); return false; }
+  const b=snapshot(d), patch={};
+  if(DRAFT.name.trim()!==b.name) patch.name=DRAFT.name.trim();
+  if((DRAFT.description||"").trim()!==b.description) patch.description=(DRAFT.description||"").trim();
+  if(DRAFT.enabled!==b.enabled) patch.enabled=DRAFT.enabled;
+  const n=Math.round(Number(DRAFT.interval));
+  if(n!==Number(b.interval)) patch.sampling={interval_s:n};
+  const items=DRAFT.items.map(cleanItem);
+  const itemsChanged=JSON.stringify(items)!==JSON.stringify(b.items);
+  if(itemsChanged) patch.derived_items=items;
+  if(!Object.keys(patch).length){ setMsg("sdSaveMsg","No changes","info"); markDirty(); return true; }
+  setMsg("sdSaveMsg","Saving…","info");
+  const j=await api("/hub/drivers/"+encodeURIComponent(d.id)+"/prefs","PUT",patch);
+  if(!j.ok){ setMsg("sdSaveMsg","Not saved: "+j.error,"bad"); return false; }
+  if(G.RoomSensors) G.RoomSensors.load(true);
+  await load(true);
+  setMsg("sdSaveMsg","Saved"+(j.sensord&&j.sensord.reloaded?" · sensord updated":""),"ok");
+  markDirty();
+  if(itemsChanged && G.RoomRecompute){
+    const before={}; b.items.forEach(x=>{ before[x.key]=String(x.code||"").trim(); });
+    const changed=items.filter(x=>before[x.key]!==String(x.code||"").trim());
+    if(changed.length) G.RoomRecompute.confirm({kind:"derived", targetId:d.id, keys:changed.map(x=>x.key),
+      labels:changed.map(x=>x.label||x.key), onStatus:(m,c)=>setMsg("sdSaveMsg", m, c==="err"?"bad":c==="ok"?"ok":"info")});
+  }
+  return true;
+}
+function cancelChanges(){
+  const d=cur(); if(!d) return;
+  resetDraft(d);
+  renderPanel();
+  setMsg("sdSaveMsg","Changes discarded","");
+}
+
+/* ---------------- t146u: About popups ---------------- */
+/* t154u: About texts. Edit them here: each entry is a list of {h: bold subtitle, items: [bullets]}.
+   Text between backticks is shown as inline code. Rendered by about-help.js. */
+const ABOUT = {
+  page: [
+    {h:"How sensors are found", items:[
+      "At service start the app scans `drivers/<id>/manifest.json`: one driver folder per sensor.",
+      "The manifest holds the hardware facts (chip, bus, address, pins, raw readings) and names the C plugin that reads the chip.",
+      "An invalid manifest is skipped and listed as a warning at the top of this page."]},
+    {h:"Writing a manifest", items:[
+      "Main fields: `id` (= folder name), `model`, `protocol`, `bus`, `address`, `pins`, `sampling` {default_s, min_s, max_s}, `driver.plugin_c`, `readings`, `derived_py`.",
+      "New hardware (a new chip or C plugin) is added on the board, not here: see `DRIVER_GUIDE.md` and `docs/sensors-and-manifests.md`."]},
+    {h:"How readings are stored", items:[
+      "Each plugin writes its latest sample to a small JSON file in RAM (`/run/sensor_ctx/<id>.json`).",
+      "The app stores every raw and derived reading in SQLite `data/sensord/history.db`, and keeps 5 min, 1 h and 6 h averages (rollups) for long ranges.",
+      "History is kept for 730 days. Room temperature and humidity always come from the AHT20."]},
+    {h:"Derived readings", items:[
+      "A Python function `def derive(raw)` computes extra readings from this sensor's raw values, e.g. feels-like temperature.",
+      "Derived values are stored with the same timestamp as the raw sample."]},
+    {h:"This page", items:[
+      "Here you change the name, description, sampling interval and derived readings. A sensor is enabled or disabled on Home.",
+      "Changes stay a draft until you click Save changes; Cancel discards them.",
+      "Delete sensor moves the driver folder to `drivers/_removed/` and stops the sensor. Its history is kept; moving the folder back restores it."]}
+  ],
+  interval: (d) => [
+    {h:"How often the sensor is read", items:[
+      "sensord calls the sensor's `acquire()` once every interval (seconds).",
+      "Allowed range for this sensor: "+d.sampling.min_s+"-"+d.sampling.max_s+" s (default "+d.sampling.default_s+" s)."]},
+    {h:"Storage estimate", items:[
+      "The grey text on the right is the space this sensor uses per day and per 30 days at the chosen interval.",
+      "It is based on the measured size of one stored row, rollups included."]},
+    {h:"Shared with dashboards", items:[
+      "Dashboards that use this sensor show the same interval under Sensor dependency in Manage dashboards; changing it there changes it here too."]}
+  ],
+  readings: (d) => [
+    {h:"Raw readings", items:[
+      "Come straight from the sensor's C plugin; their keys and units are defined in `drivers/"+d.id+"/manifest.json`.",
+      "They are read-only here."]},
+    {h:"Derived readings", items:[
+      "Computed from this sensor's raw readings by a Python function `def derive(raw)`, which returns a number, a short text or None.",
+      "Click a derived value to edit its code, or use + Derived to add one. Stored with the same timestamp as the raw sample.",
+      "When a derived formula changes, you are asked whether to recompute the stored past data."]},
+    {h:"Reading IDs", items:[
+      "Letters, digits and _ only; cannot start with a digit.",
+      "Changes to readings are stored when you click Save changes."]}
+  ],
+  hardware: (d, m) => [
+    {h:"From the manifest", items:[
+      m.summary || null,
+      "Chip, bus, address, supply and dependencies come from `drivers/"+d.id+"/manifest.json` and are read-only here."]},
+    {h:"Raw reading specs", items:[
+      "Datasheet range, accuracy and resolution of each raw reading."]},
+    {h:"Default derive(raw)", items:[
+      "The manifest's derived-reading code, used when no custom derived readings are saved."]},
+    ...(((m.notes||[]).length || (m.datasheet_notes||[]).length) ? [{h:"Notes", items:[...(m.notes||[]), ...(m.datasheet_notes||[])]}] : [])
+  ],
+  wiring: (m) => [
+    {h:"Header pins", items:[
+      "Connections on the 26-pin header of the Orange Pi Zero: physical header pin, the SoC GPIO name, the signal and its bus function."]},
+    ...((m.notes||[]).length ? [{h:"Notes", items:m.notes}] : [])
+  ],
+  runtime: [
+    {h:"How a sensor runs", items:[
+      "sensord runs one C plugin process per sensor: `startup()` once, then `acquire()` every sampling interval.",
+      "Plugins are compiled at service start when their source changed."]},
+    {h:"Buttons", items:[
+      "Test read: asks for one acquisition now (the sensor's minimum interval applies).",
+      "Restart plugin: restarts this sensor's process, which runs `startup()` again.",
+      "Reload sensord: re-reads the configuration of every sensor."]},
+    {h:"New hardware", items:[
+      "Adding a new chip, bus or C plugin is done on the board, not here: see `DRIVER_GUIDE.md`."]}
+  ],
+  pool: (d) => [
+    {h:"Shared RAM pool", items:[
+      "Each plugin writes its latest sample into a small JSON file in RAM: `/run/sensor_ctx/"+d.id+".json`.",
+      "The web app, derived readings and other sensors that depend on this one (e.g. the ENS160 reads the AHT21) read live values from there."]},
+    {h:"Fields", items:[
+      "`ts`: sample time; `seq`: samples since the plugin started; `status`: e.g. ready, or error (then `error` holds the message).",
+      "`values`: the raw readings; `raw`: the raw bytes, when the plugin reports them."]}
+  ]
+};
+function aboutBtn(title, key, build){
+  const b=el("button","sm sd-about","About"); b.type="button"; b.setAttribute("aria-haspopup","dialog");
+  b.setAttribute("aria-label",title); b.title=title;
+  b.onclick=()=>openAbout(title, key, build);
+  return b;
+}
+function openAbout(title, key, build){
+  const m=$("#sdAboutModal"); if(!m) return;
+  $("#sdAboutTitle").textContent=title;
+  const body=$("#sdAboutBody"); body.textContent="";
+  const secs=build ? build() : ABOUT[key];
+  if(G.RoomAboutHelp) G.RoomAboutHelp.render(body, secs); else body.textContent=(secs||[]).map(x=>x.h).join(", ");
+  m.hidden=false; $("#sdAboutOk").focus();
+}
+function closeAbout(){ const m=$("#sdAboutModal"); if(m) m.hidden=true; }
+
+/* ---------------- t146u: leave with unsaved changes ---------------- */
+let LEAVE_RES=null, LEAVE_OK=false;
+function confirmLeave(){
+  if(!isDirty()) return Promise.resolve(true);
+  const m=$("#sdLeaveModal");
+  if(!m) return Promise.resolve(G.confirm("This sensor has unsaved changes. Leave and discard them?"));
+  m.hidden=false; $("#sdLeaveStay").focus();
+  return new Promise(res=>{ LEAVE_RES=res; });
+}
+function closeLeave(v){ const m=$("#sdLeaveModal"); if(m) m.hidden=true; const r=LEAVE_RES; LEAVE_RES=null; if(r) r(v); if(v) LEAVE_OK=true; }
+
+/* ---------------- t146u: delete sensor (archive) ---------------- */
+async function deleteSensor(){
+  const d=cur(); if(!d) return;
+  const ok=await confirmDelete(d.name||d.id, "sensor");
+  if(!ok) return;
+  setMsg("sdSaveMsg","Removing…","info");
+  const j=await api("/hub/drivers/"+encodeURIComponent(d.id)+"/remove","POST",{});
+  if(!j.ok){ setMsg("sdSaveMsg","Not removed: "+j.error,"bad"); return; }
+  if(G.RoomSensors) G.RoomSensors.load(true);
+  SEL=null; DRAFT=null; EDIT=null;
+  try{ history.replaceState(null,"","sensors.html"); }catch(e){}
+  await load(true);
+  setMsg("sdSaveMsg","Removed "+(d.name||d.id)+" · archived in "+(j.archived||"drivers/_removed/")+" · readings history kept","ok");
+}
+
+function renderPanel(){
+  const box=$("#sdEd"); box.textContent="";
+  const d=cur(); if(!d){ box.appendChild(el("p","hm-hint","No sensor drivers found (drivers/<id>/manifest.json).")); return; }
+  if(!DRAFT||DRAFT.id!==d.id) resetDraft(d);
+  if(!EDIT||EDIT.id!==d.id) EDIT={id:d.id, rows:[]};
+  const p=el("div","sd-panel"); p.id="sdPanel"; p.dataset.id=d.id;
+
+  const head=el("div","pe-head sd-head");
+  const hl=el("div","sd-head-l");
+  const h1=el("h1","sd-title",DRAFT.name||d.name); h1.id="sdHeading"; hl.appendChild(h1);
+  const sub=el("p","pe-sub sd-model");
+  sub.appendChild(doc().createTextNode(d.model+" · "+d.id+" · "));
+  const st=statusOf(d); const pill=el("span","hm-badge st-"+st,STATUS[st]); pill.id="sdPill"; sub.appendChild(pill);
+  hl.appendChild(sub);
+  head.appendChild(hl);
+  const acts=el("div","pe-actions sd-actions");
+  const back=el("a","sm navbtn","Back to Home"); back.href="home.html"; back.id="sdBackHome";
+  back.onclick=async(ev)=>{ if(!isDirty()) return; ev.preventDefault(); if(await confirmLeave()){ LEAVE_OK=true; location.href="home.html"; } };
+  const del=el("button","sm sd-del-sensor","Delete sensor"); del.type="button"; del.id="sdDeleteBtn";
+  del.onclick=deleteSensor;
+  const sv=el("button","sm primary","Save changes"); sv.type="button"; sv.id="sdSaveBtn"; sv.onclick=()=>saveChanges();
+  const cc=el("button","sm","Cancel"); cc.type="button"; cc.id="sdCancelBtn"; cc.title="Discard unsaved changes"; cc.onclick=cancelChanges;
+  acts.append(back, del, sv, cc);
+  head.appendChild(acts);
+  p.appendChild(head);
+  const msg=el("div","pe-status sd-status"); msg.id="sdSaveMsg"; msg.setAttribute("role","status"); p.appendChild(msg);
+
+  buildSections(p, d);
+  box.appendChild(p);
+  fillLive(d); fillRuntime(d);
+  markDirty();
+}
+
+function card(num, title, id, aboutKey, aboutTitle, dyn){
+  const s=el("section","pe-card sd-sec"); if(id) s.id=id;
+  const hd=el("div","pe-card-head sd-card-head");
+  hd.appendChild(el("h2",null,num+". "+title));
+  if(aboutKey){
+    const dd=cur();
+    hd.appendChild(aboutBtn(aboutTitle||("About "+title.toLowerCase()), aboutKey, dyn&&dd ? ()=>dyn(dd, dd.manifest||{}) : null));
+  }
+  s.appendChild(hd);
+  return s;
+}
+
+function buildSections(p, d){
+  const m=d.manifest||{};
+  /* 1. General (t151u: same layout as Manage dashboards "1. General": ID + Name, then Description; no Enabled here, it stays on Home) */
+  const s1=card(1,"General","sdSettings", null);   /* t148u: no About on section 1 */
+  const g=el("div","pe-grid sd-general");
+  const sid=el("input"); sid.id="sdId"; sid.type="text"; sid.value=d.id; sid.readOnly=true; sid.tabIndex=-1;
+  sid.title="Sensor ID (driver folder drivers/"+d.id+"/, read-only)"; sid.setAttribute("aria-label","Sensor ID");
+  const idf=el("label",null,"Sensor ID "); idf.appendChild(sid);
+  g.appendChild(idf);
+  const nm=el("input"); nm.id="sdName"; nm.type="text"; nm.value=DRAFT.name; nm.maxLength=48; nm.placeholder=m.default_name||"";
+  nm.setAttribute("aria-label","Name");
+  nm.addEventListener("input",()=>{ DRAFT.name=nm.value; const t=$("#sdHeading"); if(t) t.textContent=nm.value.trim()||d.name; markDirty(); });
+  nm.addEventListener("keydown",(ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
+  const nmf=el("label",null,"Name "); nmf.appendChild(nm);
+  g.appendChild(nmf);
+  s1.appendChild(g);
+  const ds=el("input"); ds.id="sdDesc"; ds.type="text"; ds.value=DRAFT.description||""; ds.maxLength=200; ds.placeholder="Short description of this sensor";
+  ds.setAttribute("aria-label","Description");
+  ds.addEventListener("input",()=>{ DRAFT.description=ds.value; markDirty(); });
+  ds.addEventListener("keydown",(ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
+  const dsf=el("label","pe-full","Description "); dsf.appendChild(ds);
+  s1.appendChild(dsf);
+  p.appendChild(s1);
+
+  /* 2. Sampling interval */
+  const s2=card(2,"Sampling interval","sdIntervalSec", "interval", "About sampling interval", d=>ABOUT.interval(d));
+  const iv=el("input"); iv.id="sdInterval"; iv.type="number"; iv.min=d.sampling.min_s; iv.max=d.sampling.max_s; iv.step=1; iv.value=DRAFT.interval; iv.inputMode="numeric";
+  iv.setAttribute("aria-label","Sampling interval in seconds");
+  const SW_SVG='<svg class="sd-sw-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2.5"></path><path d="M9 2h6"></path><path d="M12 2v3"></path></svg>';
+  const ivRow=el("div","sd-iv-row");
+  const sw=el("span","sd-sw"); sw.title="Sampling interval"; sw.innerHTML=SW_SVG;
+  const unitS=el("span","sd-iv-u","s");
+  const est=el("span","sd-iv-est"); est.id="sdStorageEst";
+  const baseBpd=(d.storage&&d.storage.bytes_per_day)?(d.storage.bytes_per_day*(d.sampling.interval_s||60)):0;
+  const paintEst=(secVal)=>{
+    const s=Math.max(1, Number(secVal)||d.sampling.interval_s||60);
+    if(baseBpd>0){
+      const bpd=baseBpd/s, kb=bpd/1024, mb=bpd*30/(1024*1024);
+      est.textContent=kb.toFixed(0)+" KB/d · "+mb.toFixed(1)+" MB/mo";
+    } else if(d.storage){
+      est.textContent=Number(d.storage.kb_per_day||0).toFixed(0)+" KB/d · "+Number(d.storage.mb_per_month||0).toFixed(1)+" MB/mo";
+    }
+  };
+  paintEst(DRAFT.interval);
+  iv.addEventListener("input", ()=>{ DRAFT.interval=iv.value; paintEst(iv.value); markDirty(); });
+  iv.addEventListener("keydown", (ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
+  ivRow.append(sw, iv, unitS, est);
+  const ivF=el("div","sd-f"); ivF.appendChild(ivRow);
+  s2.appendChild(ivF);
+  p.appendChild(s2);
+
+  /* 3. Readings */
+  const s3=card(3,"Readings","sdLiveSec", "readings", "About readings", d=>ABOUT.readings(d));
+  const hd=s3.querySelector(".sd-card-head");
+  const add=el("button","sm","+ Derived"); add.type="button"; add.id="sdAddDerived"; add.title="Add a derived reading (Python def derive(raw))";
+  add.onclick=()=>{
+    if(!EDIT||EDIT.id!==d.id) EDIT={id:d.id, rows:[]};
+    let n=EDIT.rows.length+1, key="derived_"+n;
+    const used=new Set([...(d.readings||[]).map(r=>r.key), ...DRAFT.items.map(x=>x.key), ...EDIT.rows.map(x=>x.key)]);
+    while(used.has(key)){ n++; key="derived_"+n; }
+    EDIT.rows.push({key:key, label:"", unit:"", code:newCodeFor(d)});
+    fillLive(cur()||d); markDirty();
+    const trs=doc().querySelectorAll("#sdLive tr[data-tier='editing']"); const last=trs[trs.length-1];
+    if(last){ const btn=last.querySelector(".pe-derived-btn"); if(btn) btn.focus(); }
+  };
+  hd.insertBefore(add, hd.querySelector(".sd-about"));
+  const lt=el("div"); lt.id="sdLive"; s3.appendChild(lt); p.appendChild(s3);
+
+  /* 4. Hardware */
+  const s4=card(4,"Hardware","sdHw", "hardware", "About hardware", (d,m)=>ABOUT.hardware(d,m));
+  s4.appendChild(kvTable([["Chip",m.model+(m.vendor?" ("+m.vendor+")":"")],["Category",m.category],["Protocol",String(m.protocol||"").toUpperCase()],
+    ["Bus",m.bus?m.bus+(m.bus_num!=null?" (bus "+m.bus_num+")":""):null],["Address",m.address?m.address+(m.address_fixed?" (fixed)":""):null],["Bus speed",m.speed_khz?m.speed_khz+" kHz":null],
+    ["Device-tree overlay",m.overlay],["Supply",m.supply_v!=null?m.supply_v+" V":null],["Depends on",(d.depends_on||[]).join(", ")||"none"],["Used by",(d.used_by||[]).join(", ")||"none"],
+    ["Manifest","drivers/"+d.id+"/manifest.json"]]));
+  s4.appendChild(el("h4","sd-h4","Raw reading specs"));
+  s4.appendChild(table(["Key","Label","Unit","Range","Accuracy","Resolution","Notes"], (m.readings||[]).map(r=>[r.key, r.label, r.unit||"–", r.range?r.range.join(" … "):"–", r.accuracy||"–", r.resolution||"–", r.notes||""]), "sd-spec"));
+  s4.appendChild(el("h4","sd-h4","Default derive(raw)")); const dp=el("pre","sd-json sd-mono"); dp.id="sdDefaultPy"; dp.textContent=d.derived_py_default||""; s4.appendChild(dp);
+  p.appendChild(s4);
+
+  /* 5. Wiring */
+  const s5=card(5,"Wiring","sdWiring", "wiring", "About wiring", (d,m)=>ABOUT.wiring(m));
+  s5.appendChild(table(["Header pin","SoC GPIO","Signal","Notes"], (m.pins||[]).map(x=>[x.header_pin==null?"–":x.header_pin, x.gpio||"–", x.signal, x.bus_fn||x.wire||""]), "sd-pins"));
+  p.appendChild(s5);
+
+  /* 7. Runtime & RAM pool */
+  const s6=card(6,"Runtime","sdRuntime", "runtime", "About runtime", null);
+  const rt=el("div"); rt.id="sdRt"; s6.appendChild(rt);
+  const f=el("div","hm-foot");
+  const tr=el("button","sm","Test read"); tr.type="button"; tr.id="sdTestRead"; tr.title="Test read (acquire now)";
+  const rr=el("button","sm","Restart plugin"); rr.type="button"; rr.id="sdRerun";
+  const rl=el("button","sm","Reload sensord"); rl.type="button"; rl.id="sdReload";
+  f.appendChild(tr); f.appendChild(rr); f.appendChild(rl); f.appendChild(msgEl("sdRtMsg")); s6.appendChild(f);
+  const act=async(url,label)=>{ setMsg("sdRtMsg",label+"…","info"); const j=await api(url,"POST",{}); setMsg("sdRtMsg",j.ok?label+" OK":label+": "+(j.error||"failed"),j.ok?"ok":"bad"); setTimeout(()=>load(),1500); };
+  tr.onclick=()=>act("/hub/drivers/"+encodeURIComponent(d.id)+"/test-read","Test read");
+  rr.onclick=()=>act("/hub/sensord/rerun/"+encodeURIComponent(d.id),"Restart");
+  rl.onclick=()=>act("/hub/sensord/reload","Reload");
+  p.appendChild(s6);
+
+  /* 7. RAM pool */
+  const s7=card(7,"RAM pool","sdPool", "pool", "About RAM pool", d=>ABOUT.pool(d));
+  const pb=el("div"); pb.id="sdPoolBody"; s7.appendChild(pb);
+  p.appendChild(s7);
+}
+
+function fmtCell(v, digits){
+  if(typeof v==="boolean") return v?"True":"False";
+  return fmtVal(v, digits);
+}
+function fillLive(d){
+  /* t118u: same DOM structure and classes as the Page Editor Metrics table */
+  const box=$("#sdLive"); if(!box) return; box.textContent="";
+  const now=Date.now()/1000;
+  const rows=liveRows(d, now);
+  const wrap=el("div","pe-table-wrap sd-live-wrap");
+  const t=el("table","pe-table sd-live sd-readings");
+  const hr=el("tr"); ["Reading ID","Tier","Value","Label & Unit","Updated",""].forEach(x=>hr.appendChild(el("th",null,x)));
+  const th=el("thead"); th.appendChild(hr); t.appendChild(th);
+  const tb=el("tbody");
+  /* t146u: reading edits go into the draft; Save changes writes them */
+  const saveItems=async(items)=>{
+    if(DRAFT&&DRAFT.id===d.id) DRAFT.items=items.map(cleanItem);
+    fillLive(cur()||d); markDirty();
+    return true;
+  };
+  for(const r of rows){
+    const tr=el("tr"); tr.dataset.key=r.key; tr.dataset.tier=r.kind; tr.dataset.metricTier=r.kind;
+    const editable=r.kind!=="raw";
+    // Reading ID
+    const tdId=el("td");
+    const inp=el("input"); inp.type="text"; inp.value=r.key||""; inp.placeholder="reading_id";
+    inp.spellcheck=false; inp.setAttribute("autocomplete","off"); inp.setAttribute("aria-label","Reading ID");
+    if(!editable){ inp.readOnly=true; inp.title="Raw Reading ID (from drivers/"+d.id+"/manifest.json, read-only)"; }
+    else {
+      inp.title="Reading ID: letters, digits and _ only; cannot start with a digit";
+      inp.dataset.tier=r.kind;
+      const mark=()=>inp.classList.toggle("bad", !RID_RE.test(inp.value.trim()));
+      inp.oninput=()=>{ mark(); if(r.kind==="editing"&&EDIT&&EDIT.rows[r.idx]) EDIT.rows[r.idx].key=inp.value.trim(); };
+      inp.onchange=async()=>{
+        const nk=inp.value.trim();
+        if(r.kind==="editing"){ if(EDIT&&EDIT.rows[r.idx]) EDIT.rows[r.idx].key=nk; mark(); return; }
+        if(nk===r.key){ inp.classList.remove("bad"); return; }
+        const items=(DRAFT&&DRAFT.id===d.id?DRAFT.items:itemsOf(cur()||d)).map(cleanItem);
+        const taken=new Set([...(d.readings||[]).map(x=>x.key), ...items.filter((_,i)=>i!==r.idx).map(x=>x.key)]);
+        if(!RID_RE.test(nk)||taken.has(nk)){ inp.classList.add("bad"); inp.title=!RID_RE.test(nk)?"Reading ID: letters, digits and _ only; cannot start with a digit":"Reading ID '"+nk+"' is already used"; return; }
+        items[r.idx].key=nk;
+        await saveItems(items);
+      };
+    }
+    tdId.appendChild(inp); tr.appendChild(tdId);
+    // Tier
+    const tdT=el("td"); tdT.appendChild(el("span","pe-tier-pill pe-tier-"+r.kind, r.kind)); tr.appendChild(tdT);
+    // Value
+    const tdV=el("td");
+    const unitTxt=(r.value!=null&&typeof r.value!=="boolean"&&r.unit&&String(r.unit).toLowerCase()!=="bool")?" "+r.unit:"";
+    if(r.kind==="raw"){
+      /* t151u: raw Value in the same read-only input box as the other read-only cells */
+      const vi=el("input","sd-val sd-val-ro"); vi.type="text"; vi.readOnly=true; vi.tabIndex=-1;
+      vi.value=fmtCell(r.value,r.digits)+unitTxt; vi.title="Live value (read-only)"; vi.setAttribute("aria-label","Value of "+r.key);
+      tdV.appendChild(vi);
+    }else{
+      const empty=r.kind==="editing";
+      const btn=el("button","pe-src-btn pe-derived-btn"+(empty?" is-empty":""), empty?"Write Python…":(fmtCell(r.value,r.digits)+unitTxt));
+      btn.type="button"; btn.dataset.role="edit-derived";
+      btn.title=(empty?"Click to write":"Click to edit")+" the Python def derive(raw) of "+(r.key||"this derived reading");
+      btn.onclick=()=>openDerModal(r.kind, r.idx);
+      tdV.appendChild(btn);
+    }
+    tr.appendChild(tdV);
+    // Label & Unit (two separate inputs, like Metrics)
+    const tdL=el("td");
+    const lw=el("div","pe-lu");
+    const il=el("input"); il.type="text"; il.value=r.label||""; il.placeholder="Label"; il.setAttribute("aria-label","Label");
+    const iu=el("input","pe-unit-inp"); iu.type="text"; iu.value=r.unit||""; iu.placeholder="Unit"; iu.setAttribute("aria-label","Unit");
+    if(!editable){ il.readOnly=true; iu.readOnly=true; il.title="Raw reading label (manifest, read-only)"; iu.title="Raw reading unit (manifest, read-only)"; }
+    else {
+      const setLocal=(k,v)=>{ if(r.kind==="editing"&&EDIT&&EDIT.rows[r.idx]) EDIT.rows[r.idx][k]=v; };
+      il.oninput=()=>setLocal("label", il.value);
+      iu.oninput=()=>setLocal("unit", iu.value);
+      const saveLU=async()=>{
+        if(r.kind!=="derived") return;
+        const L=il.value.trim(), U=iu.value.trim();
+        if(L===(r.label||"")&&U===(r.unit||"")) return;
+        const items=itemsOf(cur()||d).map(cleanItem);
+        items[r.idx].label=L; items[r.idx].unit=U;
+        await saveItems(items);
+      };
+      il.onchange=saveLU; iu.onchange=saveLU;
+    }
+    lw.append(il, iu); tdL.appendChild(lw); tr.appendChild(tdL);
+    tr.appendChild(el("td",null,r.kind==="editing"?"–":ago(r.age)));
+    // Delete
+    const tdD=el("td");
+    if(editable){
+      const x=el("button","sm pe-x-btn pe-del-btn","×"); x.type="button"; x.title="Delete derived reading"; x.setAttribute("aria-label","Delete derived reading "+r.key);
+      x.onclick=async()=>{
+        if(r.kind==="editing"){
+          if(!(await confirmDelete(r.key||"(new derived reading)"))) return;
+          EDIT.rows.splice(r.idx,1); fillLive(cur()||d); return;
+        }
+        if(!(await confirmDelete(r.key))) return;
+        const items=(DRAFT&&DRAFT.id===d.id?DRAFT.items:itemsOf(cur()||d)).filter((_,i)=>i!==r.idx).map(cleanItem);
+        await saveItems(items);
+      };
+      tdD.appendChild(x);
+    }
+    tr.appendChild(tdD);
+    tb.appendChild(tr);
+  }
+  t.appendChild(tb);
+  wrap.appendChild(t);
+  box.appendChild(wrap);
+  if(d.live&&d.live.error) box.appendChild(el("p","hm-msg hm-bad","Sensor error: "+d.live.error));
+  if(!d.live) box.appendChild(el("p","hm-hint","No sample in the shared pool yet."));
+}
+function cleanItem(x){ return {key:x.key, label:x.label||"", unit:x.unit||"", code:x.code||NEW_CODE}; }
+
+/* ---------------- t116u: delete confirmation ---------------- */
+let CONFIRM_RES=null;
+function confirmDelete(name, kind){
+  const m=$("#sdConfirmModal"); if(!m) return Promise.resolve(G.confirm(kind==="sensor"?"Delete sensor "+name+"?":"Delete derived reading "+name+"?"));
+  $("#sdConfirmMsg").textContent="";
+  if(kind==="sensor"){
+    $("#sdConfirmTitle").textContent="Delete sensor";
+    $("#sdConfirmMsg").appendChild(doc().createTextNode("Delete sensor "));
+    $("#sdConfirmMsg").appendChild(el("code",null,name));
+    $("#sdConfirmMsg").appendChild(doc().createTextNode("? Its driver folder is archived in drivers/_removed/ and the sensor stops sampling. Its readings history is kept, and moving the folder back restores the sensor."));
+  }else{
+    $("#sdConfirmTitle").textContent="Confirm delete";
+    $("#sdConfirmMsg").appendChild(doc().createTextNode("Delete derived reading "));
+    $("#sdConfirmMsg").appendChild(el("code",null,name));
+    $("#sdConfirmMsg").appendChild(doc().createTextNode("? It is removed when you click Save changes."));
+  }
+  m.hidden=false; $("#sdConfirmCancel").focus();
+  return new Promise(res=>{ CONFIRM_RES=res; });
+}
+function closeConfirm(v){ const m=$("#sdConfirmModal"); if(m) m.hidden=true; const r=CONFIRM_RES; CONFIRM_RES=null; if(r) r(v); }
+
+/* ---------------- t116u: derived reading modal ---------------- */
+let MODAL=null;   /* {kind, idx} */
+function setDerMsg(text, cls){ const o=$("#sdDerOutMsg"); if(!o) return; o.textContent=text||""; o.className="pe-validate-out"+(cls?" "+cls:""); }
+function clearDerErr(){ const w=$("#sdDerCodeWrap"); if(w) w.classList.remove("pe-err-field"); const hi=$("#sdDerLineHi"); if(hi){ hi.hidden=true; } }
+function highlightDerLine(lineno){
+  const ta=$("#sdDerCode"), hi=$("#sdDerLineHi"), w=$("#sdDerCodeWrap");
+  if(w) w.classList.add("pe-err-field");
+  const n=Number(lineno)||0; if(!ta||!hi) return;
+  if(n<1){ hi.hidden=true; return; }
+  const cs=G.getComputedStyle?G.getComputedStyle(ta):null;
+  const lh=cs?(parseFloat(cs.lineHeight)||parseFloat(cs.fontSize)*1.45):20, pt=cs?(parseFloat(cs.paddingTop)||0):8;
+  hi.style.top=(pt+(n-1)*lh-ta.scrollTop)+"px"; hi.style.height=lh+"px"; hi.hidden=false;
+  const top=pt+(n-1)*lh;
+  if(top<ta.scrollTop||top+lh>ta.scrollTop+ta.clientHeight) ta.scrollTop=Math.max(0, top-ta.clientHeight/2);
+}
+function openDerModal(kind, idx){
+  const d=cur(); if(!d) return;
+  const it=kind==="editing"?(EDIT&&EDIT.rows[idx]):itemsOf(d)[idx];
+  if(!it) return;
+  MODAL={kind:kind, idx:idx};
+  $("#sdDerModalTitle").textContent=kind==="editing"?"New derived reading":("Derived reading: "+it.key);
+  $("#sdDerId").value=it.key||""; $("#sdDerId").classList.remove("bad");
+  $("#sdDerLabel").value=it.label||""; $("#sdDerUnit").value=it.unit||"";
+  $("#sdDerCode").value=it.code||NEW_CODE;
+  const sel=$("#sdDerRawSel"); sel.textContent="";
+  for(const r of d.readings||[]){ const o=el("option",null,r.key+(r.unit?" ("+r.unit+")":"")); o.value=r.key; sel.appendChild(o); }
+  setDerMsg("", ""); clearDerErr();
+  $("#sdDerModal").hidden=false;
+  $("#sdDerCode").focus();
+}
+function closeDerModal(){ const m=$("#sdDerModal"); if(m) m.hidden=true; MODAL=null; }
+async function validateDer(){
+  const d=cur(); if(!d) return {ok:false};
+  const key=$("#sdDerId").value.trim();
+  setDerMsg("Validating…", "");
+  const j=await api("/hub/drivers/"+encodeURIComponent(d.id)+"/validate-derive","POST",{code:$("#sdDerCode").value, key:key});
+  if(j.ok){
+    setDerMsg("return: "+(j.formatted_result!==undefined?j.formatted_result:String(j.result))+(j.sample_ts?"\n(live raw sample "+ago(Date.now()/1000-j.sample_ts)+")":"\n(no live sample yet)"), "ok");
+    clearDerErr();
+  }else{
+    setDerMsg(j.error||"invalid code", "err");
+    highlightDerLine(j.lineno);
+    if(j.field==="key") $("#sdDerId").classList.add("bad");
+  }
+  return j;
+}
+async function applyDer(){
+  const d=cur(); if(!d||!MODAL) return;
+  const key=$("#sdDerId").value.trim();
+  if(!RID_RE.test(key)){ $("#sdDerId").classList.add("bad"); setDerMsg("Reading ID '"+key+"': letters, digits and _ only; cannot start with a digit","err"); return; }
+  const items=(DRAFT&&DRAFT.id===d.id?DRAFT.items:itemsOf(d)).map(cleanItem);
+  const entry={key:key, label:$("#sdDerLabel").value.trim(), unit:$("#sdDerUnit").value.trim(), code:$("#sdDerCode").value};
+  const others=items.filter((_,i)=>MODAL.kind==="editing"||i!==MODAL.idx).map(x=>x.key);
+  if((d.readings||[]).some(x=>x.key===key)||others.includes(key)){ $("#sdDerId").classList.add("bad"); setDerMsg("Reading ID '"+key+"' is already used","err"); return; }
+  if(MODAL.kind==="editing") items.push(entry); else items[MODAL.idx]=entry;
+  const j=await validateDer();
+  if(!j.ok) return;
+  /* t146u: keep it in the draft; Save changes writes it */
+  if(DRAFT&&DRAFT.id===d.id) DRAFT.items=items;
+  if(MODAL.kind==="editing"&&EDIT) EDIT.rows.splice(MODAL.idx,1);
+  closeDerModal();
+  fillLive(cur()||d);
+  markDirty();
+}
+function wireT116u(){
+  const on=(id,ev,fn)=>{ const e=$("#"+id); if(e) e.addEventListener(ev,fn); };
+  on("sdConfirmCancel","click",()=>closeConfirm(false));
+  on("sdAboutClose","click",closeAbout);
+  on("sdAboutOk","click",closeAbout);
+  on("sdAboutModal","click",e=>{ if(e.target===$("#sdAboutModal")) closeAbout(); });
+  on("sdPageAbout","click",()=>openAbout("About sensors", "page"));
+  on("sdLeaveStay","click",()=>closeLeave(false));
+  on("sdLeaveDiscard","click",()=>closeLeave(true));
+  on("sdLeaveModal","click",e=>{ if(e.target===$("#sdLeaveModal")) closeLeave(false); });
+  doc().addEventListener("click",async e=>{
+    const a=e.target&&e.target.closest?e.target.closest("a[href]"):null;
+    if(!a||a.id==="sdBackHome"||a.target==="_blank"||!isDirty()||LEAVE_OK) return;
+    const href=a.getAttribute("href"); if(!href||href.charAt(0)==="#") return;
+    e.preventDefault();
+    if(await confirmLeave()) location.href=a.href;
+  },true);
+  G.addEventListener("beforeunload",e=>{ if(isDirty()&&!LEAVE_OK){ e.preventDefault(); e.returnValue=""; } });
+  if(location.hash==="#guide") setTimeout(()=>openAbout("About sensors", "page"),300);
+  on("sdConfirmOk","click",()=>closeConfirm(true));
+  on("sdConfirmModal","click",e=>{ if(e.target===$("#sdConfirmModal")) closeConfirm(false); });
+  on("sdDerModalClose","click",closeDerModal);
+  on("sdDerCancelBtn","click",closeDerModal);
+  on("sdDerModal","click",e=>{ if(e.target===$("#sdDerModal")) closeDerModal(); });
+  on("sdDerInsertBtn","click",()=>{
+    const k=$("#sdDerRawSel").value, ta=$("#sdDerCode"); if(!k||!ta) return;
+    const sn='raw["'+k+'"]', a=ta.selectionStart!=null?ta.selectionStart:ta.value.length, b=ta.selectionEnd!=null?ta.selectionEnd:a;
+    ta.value=ta.value.slice(0,a)+sn+ta.value.slice(b); ta.selectionStart=ta.selectionEnd=a+sn.length; ta.focus();
+  });
+  on("sdDerValidateBtn","click",()=>validateDer());
+  on("sdDerApplyBtn","click",()=>applyDer());
+  on("sdDerId","input",()=>$("#sdDerId").classList.toggle("bad", !RID_RE.test($("#sdDerId").value.trim())));
+  on("sdDerCode","input",clearDerErr);
+  on("sdDerCode","keydown",e=>{ const ta=e.target; if(e.key==="Tab"&&!e.shiftKey){ e.preventDefault(); const a=ta.selectionStart, b=ta.selectionEnd; ta.value=ta.value.slice(0,a)+"    "+ta.value.slice(b); ta.selectionStart=ta.selectionEnd=a+4; } });
+  on("sdDerCode","scroll",()=>{ const hi=$("#sdDerLineHi"); if(hi&&!hi.hidden) highlightDerLine(hi.dataset.lineno); });
+  doc().addEventListener("keydown",e=>{ if(e.key==="Escape"){ if(LEAVE_RES) closeLeave(false); else if(CONFIRM_RES) closeConfirm(false); else if(MODAL) closeDerModal(); else closeAbout(); } });
+}
+
+function fillRuntime(d){
+  let box=$("#sdRt"); if(!box) return; box.textContent="";
+  const r=d.runtime||{}, b=(d.build&&d.build.current)||{}, lv=d.live||{};
+  const built=b.built_at?new Date(b.built_at*1000).toLocaleString():null;
+  box.appendChild(kvTable([["C plugin",d.plugin_c+(d.plugin_exists?"":" (missing!)")],["Build",b.ok==null?"no build":(b.ok?"OK":"failed")+(built?" · built "+built:"")+(b.template?" · "+b.template:"")],
+    ["sensord",d.sensord_running?"running":"not running"],["Plugin process",r.pid?"pid "+r.pid+" · "+(r.state||"?"):(r.state||"not running")],
+    ["period_ms",r.period_ms],["acq_ok",r.acq_ok],["acq_err",r.acq_err],["restarts",r.restarts],["crashes",r.crashes],["last result",r.last_msg]]));
+  if(d.build&&d.build.log_tail&&d.build.log_tail.length){ const lg=el("pre","sd-json sd-mono"); lg.textContent=d.build.log_tail.join("\n"); box.appendChild(el("h4","sd-h4","Plugin log (tail)")); box.appendChild(lg); }
+  box=$("#sdPoolBody"); if(!box) return; box.textContent="";
+  box.appendChild(kvTable([
+    ["Pool file",lv.pool_file||((DATA&&DATA.sensord&&DATA.sensord.ctx_dir)||"/run/sensor_ctx")+"/"+d.id+".json"],
+    ["Sample",lv.ts?new Date(lv.ts*1000).toLocaleString()+" ("+ago(Date.now()/1000-lv.ts)+") · seq "+lv.seq+" · "+lv.status:"none"],["Raw bytes",lv.raw||null]]));
+  const pre=el("pre","sd-json sd-mono"); pre.id="sdPoolJson";
+  pre.textContent=JSON.stringify({id:d.id, ts:lv.ts, seq:lv.seq, status:lv.status, values:lv.values, raw:lv.raw, error:lv.error||""}, null, 2);
+  box.appendChild(el("h4","sd-h4","Latest pool document"));
+  box.appendChild(pre);
+}
+/* update only the Value / Updated cells so a half-typed edit is not thrown away */
+function updateLiveValues(d){
+  const box=$("#sdLive"); if(!box) return;
+  const rows=liveRows(d, Date.now()/1000);
+  for(const r of rows){
+    if(r.kind==="editing") continue;
+    const tr=box.querySelector('tr[data-tier="'+r.kind+'"][data-key="'+String(r.key).replace(/"/g,'\\"')+'"]'); if(!tr) continue;
+    const tds=tr.children;
+    const unitTxt=(r.value!=null&&typeof r.value!=="boolean"&&r.unit&&String(r.unit).toLowerCase()!=="bool")?" "+r.unit:"";
+    if(r.kind==="raw"){ const v=tds[2]&&tds[2].querySelector(".sd-val"); if(v){ const t=fmtCell(r.value,r.digits)+unitTxt; if(v.tagName==="INPUT") v.value=t; else v.textContent=t; } }
+    else { const b=tds[2]&&tds[2].querySelector(".pe-derived-btn"); if(b) b.textContent=fmtCell(r.value,r.digits)+unitTxt; }
+    if(tds[4]) tds[4].textContent=ago(r.age);
+  }
+}
+function refreshLive(){
+  const d=cur(); if(!d) return;
+  const live=$("#sdLive"), ae=doc().activeElement;
+  const editing=live&&ae&&live.contains(ae);
+  if(!editing && !(DRAFT&&DRAFT.id===d.id&&isDirty())) fillLive(d);
+  else updateLiveValues(d);
+  fillRuntime(d);
+  const p=$("#sdPill"), st=statusOf(d); if(p){ p.className="hm-badge st-"+st; p.textContent=STATUS[st]; }
+}
+function boot(){
+  wireT116u();
+  load();
+  TIMER=setInterval(()=>{ if(!doc().hidden) load(); },15000);
+}
+if(typeof module!=="undefined") module.exports={summary, liveRows, showDict, ago, fmtVal, statusOf, itemsOf};
+if(G.document && !(typeof module!=="undefined" && !G.document.getElementById("sdMain"))) G.document.addEventListener("DOMContentLoaded",boot);
+})(typeof window!=="undefined"?window:globalThis);

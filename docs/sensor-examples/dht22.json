@@ -1,0 +1,76 @@
+{
+  "format": "roomiot-sensors",
+  "schema_version": 1,
+  "board": "Orange Pi Zero (H2+)",
+  "sensors": [
+    {
+      "schema_version": 1,
+      "id": "dht22",
+      "name": "DHT22 temperature & humidity",
+      "model": "DHT22",
+      "vendor": "Aosong (ASAIR)",
+      "notes": "",
+      "kind": "sensor",
+      "device_type": "temp_hum",
+      "mode": "dry_run",
+      "protocol": {
+        "type": "gpio-1wire"
+      },
+      "pins": [
+        {
+          "role": "data",
+          "gpio": "PA6",
+          "num": 6,
+          "dir": "inout",
+          "pull": "up"
+        }
+      ],
+      "sampling": {
+        "interval_s": 60,
+        "min_s": 2,
+        "max_s": 3600
+      },
+      "values": [
+        {
+          "key": "temp",
+          "label": "Temperature",
+          "unit": "°C",
+          "min": -40,
+          "max": 80,
+          "decimals": 1,
+          "color": "#e0663d"
+        },
+        {
+          "key": "hum",
+          "label": "Humidity",
+          "unit": "%RH",
+          "min": 0,
+          "max": 100,
+          "decimals": 1,
+          "color": "#2f7fd1"
+        },
+        {
+          "key": "feels_like",
+          "label": "Feels like",
+          "unit": "°C",
+          "min": -10,
+          "max": 60,
+          "decimals": 1,
+          "color": "#0f766e"
+        }
+      ],
+      "script": "# DHT22 / AM2302: 40-bit frame, humidity and temperature are 16-bit x0.1,\n# temperature bit 15 = negative.\n\ndef read(ctx):\n    f = gpio.dht_frame(ctx[\"pins\"][\"data\"])\n    if f is None:\n        fail(\"no frame\")\n    if checksum8(f[0:4]) != f[4]:\n        fail(\"checksum mismatch\")\n    hum = u16be(f, 0) / 10\n    raw = u16be(f, 2)\n    temp = (raw & 0x7FFF) / 10\n    if raw & 0x8000:\n        temp = -temp\n    return {\"temp\": temp, \"hum\": hum, \"feels_like\": rnd(apparent_temp(temp, hum), 1)}\n",
+      "test": {
+        "mock": {
+          "dht_frame": [
+            2,
+            76,
+            0,
+            251,
+            73
+          ]
+        }
+      }
+    }
+  ]
+}

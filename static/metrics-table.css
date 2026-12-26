@@ -1,0 +1,34 @@
+/* t118u: Metrics table styles shared by Page Editor (Metrics) and Sensors (Readings).
+   Loaded by page-editor.html and sensors.html. Do not override these in page-specific CSS. */
+.pe-table-wrap { overflow-x: auto; }
+.pe-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.pe-table th, .pe-table td { border-bottom: 1px solid var(--border, #e2e8f0); padding: 6px 6px; text-align: left; vertical-align: middle; }
+.pe-table th { font-size: 0.74rem; text-transform: uppercase; color: var(--muted, #64748b); white-space: nowrap; }
+.pe-table input[type="text"], .pe-table select { padding: 4px 6px; border: 1px solid var(--border, #cbd5e1); border-radius: 5px; font-size: 0.8rem; width: 100%; min-width: 80px; background: var(--panel); color: var(--ink); }
+.pe-table td.pe-center { text-align: center; }
+/* t113u: Unit input wide enough for %RH / bool */
+.pe-table input.pe-unit-inp{width:80px !important;min-width:76px !important;flex:0 0 80px;padding:4px 6px}
+.pe-lu{display:flex;gap:4px}
+.pe-table input[readonly]{background:var(--bg,#f8fafc);color:var(--ink);cursor:default}
+.pe-table input.bad,.pe-table input.pe-err-field{border-color:#dc2626;box-shadow:0 0 0 1px #dc2626}
+
+.pe-src-btn{display:inline-flex;align-items:center;gap:6px;width:100%;min-width:130px;padding:4px 8px;
+  font-size:0.8rem;font-family:ui-monospace,Menlo,Consolas,monospace;text-align:left;
+  border:1px solid var(--border,#cbd5e1);border-radius:5px;background:var(--bg,#f8fafc);color:var(--ink);cursor:pointer}
+.pe-src-btn:hover{border-color:var(--accent);background:var(--panel)}
+.pe-src-btn.is-empty{color:var(--muted);font-family:inherit;font-style:italic}
+.pe-src-btn.pe-expr-btn{font-family:inherit;font-weight:600;color:#6d28d9;border-color:#c4b5fd;background:rgba(124,58,237,0.08)}
+.pe-src-btn.pe-expr-btn:hover{background:rgba(124,58,237,0.16);border-color:#7c3aed}
+.pe-src-btn.pe-expr-btn.is-empty{color:var(--muted);font-weight:400;border-color:var(--border,#cbd5e1);background:var(--bg,#f8fafc)}
+/* t118u: Sensors derived Value = the same Expression block, tinted with the derived tier colour, content centred */
+.pe-src-btn.pe-derived-btn{font-family:inherit;font-weight:600;justify-content:center;text-align:center;color:#0f766e;border-color:#99f6e4;background:#ccfbf1;
+  font-variant-numeric:tabular-nums}
+.pe-src-btn.pe-derived-btn:hover,.pe-src-btn.pe-derived-btn:focus-visible{background:#99f6e4;border-color:#0f766e}
+.pe-src-btn.pe-derived-btn.is-empty{color:var(--muted);font-weight:400;border-color:var(--border,#cbd5e1);background:var(--bg,#f8fafc)}
+/* t122u: center Value column (header + raw & derived) in Sensors Readings */
+.sd-readings th:nth-child(3),.sd-readings td:nth-child(3){text-align:center}
+.pe-table .sd-val{display:inline-block;font-variant-numeric:tabular-nums;font-weight:700;text-align:center}
+
+.pe-x-btn{min-width:28px;padding:2px 8px;font-size:15px;line-height:1.1}
+.pe-del-btn:hover:not(:disabled){color:#dc2626 !important;border-color:#dc2626 !important;background:rgba(220,38,38,0.10) !important}
+.pe-del-btn:focus-visible{outline:2px solid #dc2626;outline-offset:1px}

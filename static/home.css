@@ -1,0 +1,290 @@
+/* t52u Home  */
+.home-main{flex:1 1 auto;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:18px;
+  -webkit-overflow-scrolling:touch}
+.hm-sec{display:flex;flex-direction:column;gap:8px;max-width:1500px;width:100%;margin:0 auto}
+.hm-h{margin:0;font-size:15px;font-weight:700;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.hm-sub{font-size:12px;font-weight:500;color:var(--muted)}
+.hm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.hm-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.hm-dev{display:flex;flex-direction:column;gap:6px;border-left:4px solid var(--line)}
+.hm-dev.st-working{border-left-color:var(--good)}
+.hm-dev.st-starting{border-left-color:var(--warn)}
+.hm-dev.st-disconnected{border-left-color:var(--bad)}
+.hm-dev.st-simulated{border-left-color:var(--aqi)}
+.hm-dev.st-not_wired{border-left-color:var(--chart-axis)}
+.hm-dev.st-planned{border-left-style:dashed;border-left-color:var(--chart-axis)}
+.hm-dh{display:flex;align-items:center;gap:8px;min-width:0}
+.hm-ic{font-size:20px;line-height:1;flex:0 0 auto}
+.hm-nm{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.hm-nm b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-model{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-badge{flex:0 0 auto;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;
+  border:1px solid currentColor;display:inline-flex;align-items:center;gap:4px}
+.hm-badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.hm-badge.st-working{color:var(--good)}
+.hm-badge.st-starting{color:var(--warn)}
+.hm-badge.st-disconnected{color:var(--bad)}
+.hm-badge.st-simulated{color:var(--aqi)}
+.hm-badge.st-not_wired,.hm-badge.st-planned,.hm-badge.st-unknown{color:var(--muted)}
+.hm-badge.st-planned{border-style:dashed}
+.hm-val{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.hm-big{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.hm-big2{font-size:14px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.hm-dim{color:var(--muted)}
+.hm-spark{width:100%;height:34px;display:block}
+.hm-foot2{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto}
+.hm-reason{font-size:12px;color:var(--muted);min-width:0}
+.hm-open{flex:0 0 auto;font-size:12px;font-weight:700;color:var(--accent);text-decoration:none;white-space:nowrap}
+.hm-open:hover{text-decoration:underline}
+.hm-kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:12px}
+.hm-kv dt{color:var(--muted);white-space:nowrap}
+.hm-kv dd{margin:0;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.hm-kv a{color:var(--accent)}
+.hm-syscard h3{margin:0 0 6px;font-size:13px}
+.hm-err{color:var(--bad);margin:0}
+/* nav editor */
+.hm-nav{display:flex;flex-direction:column;gap:8px;max-width:720px}
+.hm-hint{margin:0;font-size:12px;color:var(--muted)}
+.hm-navlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.hm-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:var(--bg);min-width:0}
+.hm-row.hm-dragging{opacity:.85;border-color:var(--accent);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.hm-handle{cursor:grab;touch-action:none;user-select:none;color:var(--muted);font-weight:700;letter-spacing:-2px;padding:4px 2px;flex:0 0 auto}
+.hm-handle.hm-dis{cursor:default;opacity:.3}
+.hm-rname{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+.hm-rname small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-name{width:100%;min-width:0;padding:3px 7px;font-weight:600}
+.hm-show{display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;flex:0 0 auto}
+.hm-up,.hm-down,.hm-rm{width:30px;height:30px;padding:0;flex:0 0 auto}
+.hm-rm-sp{width:30px;flex:0 0 auto}
+.hm-rm{color:var(--bad)}
+.hm-add{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.hm-add select{flex:0 1 auto;min-width:0}
+.hm-add input{flex:1 1 140px;min-width:0}
+.hm-foot{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hm-msg{font-size:12px}
+.hm-msg.hm-ok{color:var(--good)} .hm-msg.hm-bad{color:var(--bad)} .hm-msg.hm-warn{color:var(--warn)} .hm-msg.hm-info{color:var(--muted)}
+@media (max-width:760px){
+  .home-main{padding:10px;gap:14px}
+  .hm-grid{grid-template-columns:1fr}
+  .hm-sys{grid-template-columns:1fr}
+  .hm-row{gap:5px 6px;padding:5px 6px;flex-wrap:wrap}
+  .hm-rname{flex:1 1 calc(100% - 34px)}
+  .hm-show{margin-left:auto}
+}
+@media (min-width:761px) and (max-width:1100px){
+  .hm-sys{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (min-width:1101px){
+  .hm-sys{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+
+/* ---------- t53u: flush square list (sensors, controllers, my pages, sampling) ---------- */
+.hm-list{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:0;max-width:1500px}
+.hm-li{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto 14px;align-items:center;gap:4px 14px;
+  padding:10px 14px;margin:0;border:0;border-radius:0;border-top:1px solid var(--line);color:var(--ink);text-decoration:none;
+  border-left:3px solid transparent;min-width:0;background:transparent}
+.hm-li:first-child{border-top:0}
+a.hm-li:hover,a.hm-li:focus-visible{background:var(--bg);outline:none}
+.hm-li.st-working{border-left-color:var(--good)} .hm-li.st-starting{border-left-color:var(--warn)}
+.hm-li.st-disconnected{border-left-color:var(--bad)} .hm-li.st-simulated{border-left-color:var(--aqi)}
+.hm-li-a{display:flex;flex-direction:column;min-width:0;color:inherit;text-decoration:none}
+a.hm-li-a:hover .hm-li-model{text-decoration:underline}
+.hm-li-model{font-size:15px;font-weight:700;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-li-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-li-val{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-li-st{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0}
+.hm-li-age{font-size:11px;color:var(--muted);white-space:nowrap}
+.hm-li-chev{color:var(--muted);font-size:20px;line-height:1;text-align:right}
+.hm-li .hm-badge{border-radius:0}
+.hm-li-page{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto}
+.hm-li-act{display:flex;gap:6px}
+.hm-li-act .sm{border-radius:0}
+.hm-danger{color:var(--bad)}
+.hm-li-empty{margin:0;padding:12px 14px;font-size:12px;color:var(--muted)}
+.hm-li-note{margin:0;padding:6px 14px 10px 17px;font-size:12px;color:var(--muted);border-top:0}
+.hm-h .hm-hbtn{margin-left:auto;border-radius:0}
+/* t59u: Sensors header — definitions page + add sensor */
+.hm-h .hm-hacts{margin-left:auto;display:flex;gap:0}
+.hm-h .hm-hacts .sm{border-radius:0;margin-left:-1px}
+.hm-sec > .hm-hint{max-width:900px}
+/* sampling rows */
+.hm-lock{font-size:11px;font-weight:700;padding:1px 7px;border:1px solid var(--line);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.hm-num{width:76px;border-radius:0}
+#secSamp .hm-foot{margin-top:2px}
+#secSamp .hm-foot .sm, #secNav .sm{border-radius:0}
+@media (max-width:760px){
+  .hm-li{grid-template-columns:minmax(0,1fr) auto 12px;padding:10px 10px 10px 11px;gap:2px 10px}
+  .hm-li-val{grid-column:1;grid-row:2;font-size:13px;color:var(--ink)}
+  .hm-li-st{grid-column:2;grid-row:1 / span 2}
+  .hm-li-chev{grid-column:3;grid-row:1 / span 2}
+  .hm-li-page{grid-template-columns:minmax(0,1fr) auto}
+  .hm-li-page .hm-li-act{grid-column:2;grid-row:1 / span 2}
+}
+
+/* ---------- t53u: modals (Add page wizard, Download) ---------- */
+.hm-modal{position:fixed;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:14px}
+.hm-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+.hm-box{position:relative;z-index:1;width:min(560px,100%);max-height:calc(100dvh - 28px);overflow:auto;background:var(--panel);color:var(--ink);
+  border:1px solid var(--line);border-radius:0;padding:14px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.hm-mhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.hm-mhead h3{margin:0;font-size:16px}
+.hm-x{width:30px;height:30px;padding:0;font-size:18px;line-height:1;border-radius:0}
+.hm-mfoot{display:flex;justify-content:flex-end;gap:8px;position:sticky;bottom:-14px;background:var(--panel);padding:8px 0 2px}
+.hm-mfoot .sm{border-radius:0;min-width:90px}
+.wz-steps{display:flex;list-style:none;margin:0;padding:0;border:1px solid var(--line)}
+.wz-steps li{flex:1 1 0;text-align:center;font-size:12px;padding:6px 2px;color:var(--muted);border-left:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wz-steps li:first-child{border-left:0}
+.wz-steps li.done{color:var(--ink)}
+.wz-steps li.on{background:var(--bg);color:var(--ink);font-weight:700;box-shadow:inset 0 -2px 0 var(--accent)}
+.wz-stepno{font-size:11px;color:var(--muted)}
+.wz-body{display:flex;flex-direction:column;gap:10px}
+.wz-field{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.wz-field > span{font-weight:600}
+.wz-field input[type=text]{border-radius:0;padding:6px 8px}
+.wz-inline{flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
+.wz-inline select{border-radius:0;min-width:120px}
+.wz-check{display:flex;align-items:center;gap:7px;font-size:13px;padding:3px 0}
+.wz-hint{margin:0;font-size:12px;color:var(--muted)}
+.wz-mod,.wz-chart,.dl-sec{border:1px solid var(--line);border-radius:0;margin:0;padding:8px 12px 10px;display:flex;flex-direction:column;gap:2px}
+.wz-mod legend,.wz-chart legend,.dl-sec legend{max-width:100%;box-sizing:border-box;padding:0 5px;font-size:13px;font-weight:700;display:flex;gap:8px;align-items:center}
+.wz-tag{white-space:nowrap;flex:0 0 auto;font-size:10px;font-weight:700;padding:1px 6px;border:1px solid currentColor;letter-spacing:.03em}
+.wz-tag.real{color:var(--good)} .wz-tag.sim{color:var(--aqi)}
+.wz-sub{font-size:12px;color:var(--muted);margin-top:4px}
+.wz-ser{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line)}
+.wz-ser:first-of-type{border-top:0}
+.wz-color{width:44px;height:26px;padding:0 2px;border:1px solid var(--line);border-radius:0;background:var(--panel)}
+.wz-color:disabled{opacity:.35}
+.wz-tiles{display:flex;flex-direction:column;gap:6px}
+.wz-rname{margin:0;font-size:15px}
+.wz-dot{display:inline-block;width:10px;height:10px;margin:0 4px 0 6px;vertical-align:-1px}
+.wz-err{margin:0;min-height:1em;font-size:12px;color:var(--bad)}
+/* download */
+.dl-box{width:min(620px,100%)}
+.dl-presets{display:flex;flex-wrap:wrap;gap:0}
+.dl-presets .sm{border-radius:0;margin:0 -1px 0 0}
+.dl-presets .sm.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.dl-custom{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.dl-custom label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);flex:1 1 200px}
+.dl-custom input{border-radius:0;min-width:0}
+.dl-grp{border-top:1px solid var(--line);padding:6px 0}
+.dl-grp:first-of-type{border-top:0}
+/* t58u: the name wraps inside its column; the model / "user page" tag stays intact on the right */
+.dl-gh{display:flex;align-items:flex-start;gap:8px;font-size:13px;min-width:0}
+.dl-gh b{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.dl-model{flex:0 0 auto;white-space:nowrap;font-size:11px;color:var(--muted);margin-top:1px}
+
+.dl-vals{display:flex;flex-wrap:wrap;gap:0 18px;padding-left:24px}
+.dl-vals .wz-tag{margin-left:2px}
+.dl-fmt{flex-direction:row;gap:18px;align-items:center}
+.dl-preview{margin:0;font-size:13px;font-variant-numeric:tabular-nums}
+.hm-box button,.hm-box select,.hm-box input{border-radius:0}
+
+/* t58u: unambiguous local time next to datetime-local (browser locale may be MM/DD/YYYY) */
+.dl-echo{font-size:12px;font-variant-numeric:tabular-nums;color:var(--ink);font-weight:600}
+/* t66u: folded settings sections */
+details.hm-fold>summary{list-style:none;cursor:pointer;user-select:none}
+details.hm-fold>summary::-webkit-details-marker{display:none}
+details.hm-fold>summary .hm-h::before{content:"";display:inline-block;width:0;height:0;border-left:5px solid var(--muted);border-top:4px solid transparent;border-bottom:4px solid transparent;margin-right:2px;transition:transform .12s;align-self:center}
+details.hm-fold[open]>summary .hm-h::before{transform:rotate(90deg)}
+.ix-slot:empty{display:none}
+.hm-h .ix-slot{align-self:center;display:inline-flex}
+
+/* t106u: Pages rows use the same 4-column grid as the Sensors rows (name | readings | status | arrow),
+   so the "values · charts" text lines up with the sensor readings; Edit is the Sensors arrow. */
+.hm-li-page{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto 14px}
+.hm-li-edit{display:block;text-decoration:none;padding:2px 0 2px 6px;cursor:pointer}
+.hm-li-edit:hover,.hm-li-edit:focus-visible{color:var(--accent);outline:none}
+@media (max-width:760px){
+  .hm-li-page{grid-template-columns:minmax(0,1fr) auto 12px}
+  .hm-li-page .hm-li-val{grid-column:1;grid-row:2}
+  .hm-li-page .hm-li-st{grid-column:2;grid-row:1 / span 2}
+  .hm-li-page .hm-li-act{grid-column:3;grid-row:1 / span 2}
+}
+
+/* t107u: Pages dependency status pills (ready / sensor issue / no sensors) */
+.hm-badge.st-ready{color:var(--good)}
+.hm-badge.st-issue{color:var(--bad)}
+.hm-badge.st-none{color:var(--muted)}
+.hm-li.st-ready{border-left-color:var(--good)}
+.hm-li.st-issue{border-left-color:var(--bad)}
+
+/* Home: link to the Settings page */
+.hm-settings-row{display:flex}
+.hm-settings-link{display:inline-block;padding:4px 8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+  font:inherit;font-size:13px;text-decoration:none;border-radius:0}
+.hm-settings-link:hover{background:var(--bg)}
+
+/* t141u: compact square icon-only row actions on Home (Sensors + Pages) */
+.hm-inline-msg{font-size:12px;margin:0 0 6px;min-height:0}
+.hm-inline-msg:empty{display:none}
+.hm-inline-msg.bad{color:var(--bad,#b91c1c)}
+.hm-inline-msg.ok{color:var(--ok,#15803d)}
+.hm-li-page{grid-template-columns:minmax(0,1fr) auto auto;gap:10px}
+.hm-li-sens{grid-template-columns:minmax(0,1.2fr) minmax(0,.9fr) auto auto;gap:10px}
+.hm-li-sens.is-disabled,.hm-li-page.is-hidden-nav{opacity:.62}
+.hm-li-mb{font-variant-numeric:tabular-nums}
+.hm-li-act{display:flex;align-items:center;gap:4px;flex-shrink:0}
+.hm-ic-btn{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:0;cursor:pointer;text-decoration:none;flex-shrink:0}
+.hm-ic-btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.hm-ic-btn:hover:not(:disabled){color:var(--ink);border-color:var(--ink)}
+.hm-ic-btn.is-on{color:var(--accent,#0e7490);border-color:var(--accent,#0e7490)}
+.hm-ic-btn:disabled{opacity:.3;cursor:default}
+@media (max-width:760px){
+  .hm-li-sens{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+  .hm-li-sens .hm-li-val{grid-column:1;grid-row:2}
+  .hm-li-sens .hm-li-st{grid-column:2;grid-row:1;align-items:flex-end}
+  .hm-li-sens .hm-li-act{grid-column:1 / -1;grid-row:3;justify-content:flex-end;margin-top:2px}
+  .hm-li-page{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+  .hm-li-page .hm-li-st{grid-column:2;grid-row:1}
+  .hm-li-page .hm-li-act{grid-column:1 / -1;grid-row:2;justify-content:flex-end;margin-top:2px}
+}
+
+/* t141u-b: Home Sensors/Pages rows — fixed columns so status labels and the right-side buttons
+   (up, down, show/enable, download, >) line up across rows and between the two lists.
+   The ">" is the old standalone chevron (t138u): plain text, no bordered box. */
+.hm-li-sens{grid-template-columns:minmax(0,1.2fr) minmax(0,.9fr) 118px 174px;gap:10px}
+.hm-li-page{grid-template-columns:minmax(0,1.2fr) minmax(0,.9fr) 118px 174px;gap:10px}
+.hm-li-sens .hm-li-st,.hm-li-page .hm-li-st{width:118px;align-items:flex-end}
+.hm-li-sens .hm-li-act,.hm-li-page .hm-li-act{display:grid;grid-template-columns:repeat(4,28px) 24px;gap:4px;align-items:center;justify-content:end;width:174px}
+.hm-li-act > .hm-li-chev{display:flex;align-items:center;justify-content:center;width:18px;height:28px;padding:0;border:0;background:none;
+  color:var(--muted);font-size:20px;line-height:1;text-decoration:none;cursor:pointer}
+.hm-li-act > .hm-li-chev:hover,.hm-li-act > .hm-li-chev:focus-visible{color:var(--accent);outline:none}
+@media (max-width:760px){
+  .hm-li-sens{grid-template-columns:minmax(0,1fr) 118px;gap:4px 8px}
+  .hm-li-sens .hm-li-val{grid-column:1;grid-row:2}
+  .hm-li-sens .hm-li-st{grid-column:2;grid-row:1 / span 2;align-items:flex-end}
+  .hm-li-sens .hm-li-act{grid-column:1 / -1;grid-row:3;justify-content:end;margin-top:2px;width:100%}
+  .hm-li-page{grid-template-columns:minmax(0,1fr) 118px;gap:4px 8px}
+  .hm-li-page .hm-li-val{grid-column:1;grid-row:2;font-size:13px}
+  .hm-li-page .hm-li-st{grid-column:2;grid-row:1 / span 2;align-items:flex-end}
+  .hm-li-page .hm-li-act{grid-column:1 / -1;grid-row:3;justify-content:end;margin-top:2px;width:100%}
+}
+@media (max-width:420px){
+  .hm-li-sens,.hm-li-page{grid-template-columns:minmax(0,1fr) 104px}
+  .hm-li-sens .hm-li-st,.hm-li-page .hm-li-st{width:104px}
+}
+/* t141u-b: the old narrow-screen rule placed .hm-li-chev in grid column 3 of the row; keep the
+   action-row chevron in normal order (last cell) inside the button grid */
+.hm-li-act > .hm-li-chev{grid-column:auto;grid-row:auto}
+
+/* t145u: restored the original chevron (t106u-t138u): plain 20px › text, line-height 1, right-aligned,
+   no box; sits a bit further right, set apart from the four icon buttons */
+.hm-li-act > .hm-li-chev{display:block;justify-self:end;align-self:center;width:14px;height:auto;padding:0;margin:0;
+  border:0;background:none;color:var(--muted);font-size:20px;line-height:1;text-align:right;text-decoration:none}
+
+/* t150u: Controllers rows use the same grid as the Pages rows; empty placeholder in the Download slot */
+.hm-li-ctl{grid-template-columns:minmax(0,1.2fr) minmax(0,.9fr) 118px 174px;gap:10px}
+.hm-li-ctl .hm-li-st{width:118px;align-items:flex-end}
+.hm-li-ctl .hm-li-act{display:grid;grid-template-columns:repeat(4,28px) 24px;gap:4px;align-items:center;justify-content:end;width:174px}
+.hm-ic-btn.hm-ic-ph{visibility:hidden;pointer-events:none}
+@media (max-width:760px){
+  .hm-li-ctl{grid-template-columns:minmax(0,1fr) 118px;gap:4px 8px}
+  .hm-li-ctl .hm-li-val{grid-column:1;grid-row:2}
+  .hm-li-ctl .hm-li-st{grid-column:2;grid-row:1 / span 2;align-items:flex-end}
+  .hm-li-ctl .hm-li-act{grid-column:1 / -1;grid-row:3;justify-content:end;margin-top:2px;width:100%}
+}
+@media (max-width:420px){
+  .hm-li-ctl{grid-template-columns:minmax(0,1fr) 104px}
+  .hm-li-ctl .hm-li-st{width:104px}
+}
+.hm-badge.st-wired{color:var(--muted)}

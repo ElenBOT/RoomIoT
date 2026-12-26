@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "id": "bh1750",
+  "name": "BH1750 light",
+  "model": "BH1750",
+  "vendor": "ROHM",
+  "notes": "BH1750 on I2C0 (PA11 SCL / PA12 SDA), address 0x23 (ADDR low). Read by the C plugin in sensord (continuous high-resolution mode, lx = count / 1.2).",
+  "kind": "sensor",
+  "device_type": "light",
+  "mode": "real",
+  "protocol": {
+    "type": "i2c",
+    "bus": 0,
+    "address": 35,
+    "speed_khz": 100
+  },
+  "pins": [],
+  "sampling": {
+    "interval_s": 60,
+    "min_s": 30,
+    "max_s": 3600
+  },
+  "values": [
+    {
+      "key": "lux",
+      "label": "Illuminance",
+      "unit": "lx",
+      "min": 0,
+      "max": 65535,
+      "decimals": 1,
+      "color": "#c48a16",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"lux\")\n",
+      "get": "def get():\n    return ctx[\"bh1750\"][\"lux\"]\n"
+    }
+  ],
+  "script": "# BH1750: continuous high-resolution mode (0x10), 1 lx resolution, 120-180 ms.\n\ndef read(ctx):\n    addr = ctx[\"protocol\"][\"address\"]\n    i2c.write(addr, [0x10])\n    sleep_ms(180)\n    raw = i2c.read_raw(addr, 2)\n    return {\"lux\": rnd(u16be(raw) / 1.2)}\n",
+  "test": {
+    "mock": {
+      "i2c": {
+        "0x23": {
+          "raw": [
+            1,
+            44
+          ]
+        }
+      }
+    }
+  },
+  "color": "#0369a1",
+  "c": {
+    "source": "custom",
+    "startup": "#define BUS 0\n#define ADDR 0x23           /* ADDR pin low; 0x5c when high */\nstatic int fd = -1;\nstatic int bh_init(void) {\n    uint8_t on = 0x01, mode = 0x10;   /* power on, then continuous high-resolution mode (1 lx, 120 ms) */\n    if (i2c_write(fd, &on, 1)) return -1;\n    if (i2c_write(fd, &mode, 1)) return -1;\n    sleep_ms(180);                    /* first conversion */\n    return 0;\n}\nint startup(void) {\n    fd = i2c_open(BUS, ADDR);\n    if (fd < 0) return ctx_error(\"cannot open /dev/i2c-%d\", BUS);\n    if (bh_init()) return ctx_error(\"BH1750 did not ACK at 0x%02x\", ADDR);\n    return SENSOR_OK;\n}\n",
+    "acquire": "int acquire(void) {\n    uint8_t b[2];\n    if (i2c_read(fd, b, 2)) {                        /* e.g. the module lost power: set it up again */\n        if (bh_init() || i2c_read(fd, b, 2)) return ctx_error(\"read failed\");\n    }\n    ctx_set_raw(\"%02x %02x\", b[0], b[1]);\n    ctx_set(\"lux\", rnd(((b[0] << 8) | b[1]) / 1.2, 1));   /* datasheet: lx = count / 1.2 */\n    return SENSOR_OK;\n}\n",
+    "template": "bh1750_i2c",
+    "libs": "",
+    "enabled": true,
+    "align": false
+  }
+}

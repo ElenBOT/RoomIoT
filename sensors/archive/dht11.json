@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "id": "dht11",
+  "name": "DHT11 temperature & humidity",
+  "model": "DHT11",
+  "vendor": "Aosong (ASAIR)",
+  "notes": "Wired to the middle pin of the debug header, PA5 (3.3 V). The real reading is done by the production dht11.c, which stores one reading every 60 s; this definition only describes the format and the conversion.",
+  "kind": "sensor",
+  "device_type": "temp_hum",
+  "mode": "real",
+  "backend": {
+    "reader": "production",
+    "api": "/api/current",
+    "note": "dht11.c via /opt/dht-web (read-only here)"
+  },
+  "protocol": {
+    "type": "gpio-1wire"
+  },
+  "pins": [
+    {
+      "role": "data",
+      "gpio": "PA5",
+      "num": 5,
+      "dir": "inout",
+      "pull": "up"
+    }
+  ],
+  "sampling": {
+    "interval_s": 60,
+    "min_s": 2,
+    "max_s": 3600
+  },
+  "values": [
+    {
+      "key": "temp",
+      "label": "Temperature",
+      "unit": "°C",
+      "min": 0,
+      "max": 50,
+      "decimals": 1,
+      "color": "#e0663d",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"temp\")\n",
+      "get": "def get():\n    return ctx[\"dht11\"][\"temp\"]\n"
+    },
+    {
+      "key": "hum",
+      "label": "Humidity",
+      "unit": "%RH",
+      "min": 20,
+      "max": 90,
+      "decimals": 0,
+      "color": "#2f7fd1",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"hum\")\n",
+      "get": "def get():\n    return ctx[\"dht11\"][\"hum\"]\n"
+    },
+    {
+      "key": "feels_like",
+      "label": "Feels like",
+      "unit": "°C",
+      "min": -10,
+      "max": 60,
+      "decimals": 1,
+      "color": "#0f766e",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"feels_like\")\n",
+      "get": "def get():\n    # computed here from the two numbers acquire() stored\n    return rnd(apparent_temp(ctx[\"dht11\"][\"temp\"], ctx[\"dht11\"][\"hum\"]), 1)\n"
+    }
+  ],
+  "script": "# DHT11 on PA5 (one-wire, 40-bit frame).\n# The production reader (dht11.c in /opt/dht-web) samples the pin and stores the\n# reading; this definition decodes the same 5-byte frame:\n#   [hum_int, hum_dec, temp_int, temp_dec, checksum]\n# In the dev server gpio.dht_frame() rebuilds the frame from the latest stored\n# reading, so a test read never touches /dev/mem.\n\ndef read(ctx):\n    f = gpio.dht_frame(ctx[\"pins\"][\"data\"])\n    if f is None:\n        fail(\"no reading stored yet\")\n    if checksum8(f[0:4]) != f[4]:\n        fail(\"checksum mismatch\")\n    hum = f[0] + f[1] * 0.1\n    temp = (f[2] & 0x7F) + f[3] * 0.1\n    if f[2] & 0x80:\n        temp = -temp\n    return {\"temp\": rnd(temp, 1), \"hum\": rnd(hum, 1),\n            \"feels_like\": rnd(apparent_temp(temp, hum), 1)}\n",
+  "test": {
+    "mock": {}
+  },
+  "c": {
+    "source": "proxy",
+    "template": "dht11_proxy",
+    "startup": "int startup(void) {\n    /* nothing to set up: production's reader owns the pin */\n    return SENSOR_OK;\n}\n",
+    "acquire": "int acquire(void) {\n    char body[8192];\n    double ts, temp, hum;\n    if (http_get_local(8080, \"/api/current\", body, sizeof body) < 0)\n        return ctx_error(\"production API on 127.0.0.1:8080 did not answer\");\n    if (json_number(body, \"temp\", &temp) || json_number(body, \"hum\", &hum) || json_number(body, \"ts\", &ts))\n        return ctx_error(\"no reading stored yet\");\n    ctx_set(\"temp\", temp);\n    ctx_set(\"hum\", hum);\n    ctx_set(\"reading_ts\", ts);\n    ctx_set_raw(\"%.80s\", body);\n    if (now_s() - ts > 300) ctx_status(\"stale\");    /* production has not stored a reading for 5 min */\n    return SENSOR_OK;\n}\n",
+    "enabled": true,
+    "align": false,
+    "libs": ""
+  }
+}

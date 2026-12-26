@@ -1,0 +1,152 @@
+/* t146u: Manage sensors — same layout, art and font sizes as Manage pages (page-editor.css). */
+.sd-main .pe-mgr-title .hm-sub{font-size:12px;font-weight:500;color:var(--muted);margin-left:6px}
+.sd-split{align-items:stretch}
+.sd-list{border:0}
+.sd-li{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;font:inherit;text-align:left;cursor:pointer;width:100%;
+  background:transparent;color:inherit;border:0;border-top:1px solid var(--line);border-left:3px solid transparent;border-radius:0;padding:9px 10px}
+button.sd-li:first-child{border-top:0}
+.sd-li:hover,.sd-li:focus-visible{background:var(--bg);outline:none}
+.sd-li.on{background:var(--bg);border-left-color:var(--accent)}
+.sd-li .hm-badge{border-radius:0}
+.sd-li-sum{display:block;font-size:12px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:2px}
+.sd-warn{border:1px solid var(--line);border-left:3px solid var(--warn);background:var(--panel);padding:8px 12px;font-size:12px;color:var(--muted)}
+.sd-ed{min-width:0}
+.sd-panel{display:flex;flex-direction:column;gap:0}
+.sd-head-l{min-width:0}
+.sd-head .sd-model .hm-badge{margin-left:2px;vertical-align:middle}
+.sd-actions button.sd-del-sensor:hover:not(:disabled){color:#fff;background:#dc2626;border-color:#dc2626}
+#sdSaveBtn.sd-has-changes{box-shadow:0 0 0 2px rgba(14,116,144,0.25)}
+.sd-status:empty{display:none}
+
+/* numbered sections: same as .pe-card / .pe-card h2 in the page editor */
+.sd-sec{min-width:0}
+.sd-card-head{margin-bottom:10px}
+.sd-about{font-size:12px;padding:2px 8px;line-height:1.3;color:var(--muted)}
+.pe-mgr-head .sd-about{font-size:13px;padding:4px 10px;color:var(--ink)}
+.sd-about-box{width:min(620px,100%)}
+.sd-about-body{font-size:0.86rem;line-height:1.5;display:flex;flex-direction:column;gap:8px}
+.sd-about-body p{margin:0}
+.sd-about-body code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.82rem}
+.sd-about-body .sd-h4{margin:4px 0 0}
+
+.sd-h4{margin:12px 0 4px;font-size:0.82rem;color:var(--muted)}
+.sd-grid{display:grid;grid-template-columns:minmax(200px,360px) auto;gap:8px 18px;align-items:end}
+.sd-f{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:0.82rem;font-weight:600}
+.sd-f input[type=text],.sd-f input:not([type]){padding:6px 8px;border:1px solid var(--border,#cbd5e1);border-radius:0;font-size:0.86rem;background:var(--panel);color:var(--ink)}
+.sd-f input{min-width:0;width:100%;box-sizing:border-box;border-radius:0}
+.sd-check{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding-bottom:7px;font-weight:600}
+.sd-check input{width:auto}
+.sd-mono{font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.sd-tbl,.sd-kv{border-collapse:collapse;width:100%;font-size:0.84rem}
+.sd-tbl th,.sd-tbl td,.sd-kv th,.sd-kv td{border-top:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+.sd-kv tr:first-child th,.sd-kv tr:first-child td{border-top:0}
+.sd-kv{border:1px solid var(--line)}
+.sd-tbl{border:1px solid var(--line)}
+.sd-tbl thead th{border-top:0;color:var(--muted);font-weight:600;font-size:0.74rem;text-transform:uppercase}
+.sd-kv th{width:170px;color:var(--muted);font-weight:600}
+.sd-val{font-variant-numeric:tabular-nums;font-weight:700}
+.sd-json{margin:0;padding:8px;background:var(--bg);border:1px solid var(--line);overflow:auto;max-height:260px;white-space:pre-wrap}
+.sd-ul{margin:0;padding-left:18px;font-size:0.84rem}
+.sd-ul li{margin:2px 0}
+.hm-foot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+@media (max-width:760px){
+  .sd-tbl,.sd-kv{display:block;overflow-x:auto}
+}
+@media (max-width:560px){
+  .sd-grid{grid-template-columns:1fr}
+  .sd-check{padding-bottom:0}
+  .sd-actions{width:100%}
+}
+
+/* t116u: Readings table unified with Page Editor Metrics; derived reading modal */
+#sdAddDerived{font-size:13px;font-weight:600;padding:4px 8px;line-height:1.2;margin-left:auto}
+.sd-card-head .sd-about{margin-left:0}
+.sd-card-head:not(:has(#sdAddDerived)) .sd-about{margin-left:auto}
+a.navbtn{display:inline-flex;align-items:center;justify-content:center;padding:4px 10px;font-size:13px;line-height:1.4;
+  border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);text-decoration:none;white-space:nowrap;cursor:pointer}
+a.navbtn:hover{background:var(--bg);border-color:var(--muted);text-decoration:none}
+a.navbtn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pe-modal[hidden]{display:none}
+.pe-modal{position:fixed;inset:0;z-index:200;background:rgba(15,23,42,0.52);display:flex;align-items:center;justify-content:center;padding:16px}
+.pe-modal-box{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:16px 18px;
+  width:min(720px,100%);max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+.pe-modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pe-modal-head h3{margin:0;font-size:1.05rem}
+.pe-modal-x{min-width:30px;font-size:16px;line-height:1}
+.pe-modal .pe-hint{margin:0;font-size:0.82rem;color:var(--muted,#64748b)}
+.pe-modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
+.pe-modal-foot .sp{flex:1}
+.pe-expr-meta{display:grid;grid-template-columns:1fr 160px;gap:10px}
+.pe-expr-meta.sd-der-meta{grid-template-columns:1fr 1.4fr 140px}
+.pe-expr-meta label{display:flex;flex-direction:column;gap:4px;font-size:0.8rem;font-weight:600}
+.pe-expr-meta input{padding:5px 8px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.84rem;background:var(--panel);color:var(--ink);min-width:0}
+#sdDerId.bad{border-color:#dc2626;box-shadow:0 0 0 1px #dc2626}
+.pe-expr-insert{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pe-expr-insert-lbl{font-size:0.78rem;font-weight:600;color:var(--muted);white-space:nowrap}
+.pe-expr-insert select{padding:5px 8px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.82rem;background:var(--panel);color:var(--ink);min-width:140px;flex:1 1 150px}
+#sdDerInsertBtn{min-width:32px;font-size:15px;font-weight:700;padding:3px 10px}
+.pe-validate-out{margin:0;padding:8px 10px;min-height:72px;max-height:180px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.82rem;line-height:1.4;
+  border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--muted)}
+.pe-validate-out.ok{color:#15803d;border-color:rgba(21,128,61,0.45);background:rgba(21,128,61,0.06)}
+.pe-validate-out.err{color:#b91c1c;border-color:rgba(185,28,28,0.45);background:rgba(185,28,28,0.06)}
+.pe-code-wrap{position:relative;border:1px solid var(--border,#cbd5e1);border-radius:5px;background:var(--bg);overflow:hidden}
+.pe-code-wrap .pe-compute-code{display:block;position:relative;z-index:1;width:100%;box-sizing:border-box;border:0;border-radius:0;background:transparent;
+  padding:8px 10px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.84rem;line-height:1.45;color:var(--ink);
+  tab-size:4;white-space:pre;resize:vertical}
+.pe-code-wrap.pe-err-field{border-color:#dc2626 !important;box-shadow:0 0 0 1px #dc2626 !important;background-color:rgba(220,38,38,0.05) !important}
+.pe-code-hi{position:absolute;left:0;right:0;z-index:0;background:rgba(220,38,38,0.20);
+  border-top:1px solid rgba(220,38,38,0.55);border-bottom:1px solid rgba(220,38,38,0.55);pointer-events:none}
+.pe-code-hi[hidden]{display:none}
+.pe-confirm-box{width:min(400px,100%);gap:12px}
+.pe-confirm-msg{margin:0;font-size:0.9rem;line-height:1.45}
+.pe-confirm-msg code{font-family:ui-monospace,Menlo,Consolas,monospace}
+.pe-confirm-del{background:#dc2626 !important;color:#fff !important;border-color:#dc2626 !important}
+.pe-confirm-del:hover{background:#b91c1c !important;border-color:#b91c1c !important}
+@media (max-width:560px){ .pe-expr-meta,.pe-expr-meta.sd-der-meta{grid-template-columns:1fr} }
+
+/* t118u: Readings table uses the shared metrics-table.css (.pe-table, .pe-src-btn, .pe-lu, .pe-x-btn ...) */
+.sd-live-wrap{overflow-x:auto}
+
+/* t141u: stopwatch icon + compact storage estimate */
+.sd-iv-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%}
+.sd-sw{display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
+.sd-sw-ic{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sd-iv-row input#sdInterval{width:76px;border-radius:5px;padding:5px 6px;text-align:center;line-height:normal;-moz-appearance:textfield;appearance:textfield}
+/* t148u: no spinner arrows, so the seconds value sits centred in the rounded box */
+.sd-iv-row input#sdInterval::-webkit-outer-spin-button,.sd-iv-row input#sdInterval::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.sd-iv-u{font-size:13px;color:var(--muted)}
+.sd-iv-est{font-size:12px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto;align-self:center;text-align:right;white-space:nowrap}
+/* t148u: rounded inputs like the page editor (5px) */
+.sd-grid-name input#sdName{border-radius:5px}
+
+/* t146u: 2-pane manager layout copied from page-editor.css (scoped there to body[data-page="page-editor"]) */
+body[data-page="sensors"] .pe-main.pe-manager{max-width:1500px;margin:14px auto;padding:0;background:transparent;border:0;gap:10px;overflow:hidden;display:flex;flex-direction:column}
+@media (max-width:760px){
+body[data-page="sensors"] .pe-main.pe-manager{overflow-y:auto;overflow-x:hidden;margin:10px auto}
+}
+
+/* t150u: same outer inset as Manage pages (rule in page-editor.css); repeated here so it wins over the rule above */
+body[data-page="sensors"] .pe-main.pe-manager{width:auto;align-self:stretch;max-width:none;margin:14px 0;padding:0 14px;box-sizing:border-box}
+@media (max-width:760px){
+body[data-page="sensors"] .pe-main.pe-manager{margin:10px 0;padding:0 10px}
+}
+.sd-head{align-items:center}
+
+/* t151u: 1. General — same field layout as Manage dashboards "1. General"; read-only fields keep the input box */
+.sd-general.pe-grid{margin-bottom:10px}
+.sd-sec .pe-grid label, .sd-sec label.pe-full{display:flex;flex-direction:column;gap:4px;font-size:0.82rem;font-weight:600}
+.sd-sec .pe-grid input, .sd-sec label.pe-full input{padding:6px 8px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:0.86rem;background:var(--panel);color:var(--ink);min-width:0;width:100%;box-sizing:border-box}
+.sd-sec .pe-grid input[readonly], .sd-sec label.pe-full input[readonly]{background:var(--bg,#f8fafc);color:var(--muted);cursor:default}
+/* t151u: raw Value cell — read-only input box like the read-only Reading ID cell */
+.sd-live input.sd-val-ro{font-variant-numeric:tabular-nums;font-weight:700;text-align:center;cursor:default}
+
+/* t154u: About popups — bold subtitles + bullet lists */
+.sd-about-body{gap:4px}
+.sd-about-body .sd-about-h{margin:8px 0 2px;font-size:0.9rem;font-weight:700;color:var(--ink)}
+.sd-about-body .sd-about-h:first-child{margin-top:0}
+.sd-about-body .sd-about-ul{margin:0 0 4px;padding-left:1.2em}
+.sd-about-body .sd-about-ul li{margin:1px 0}
+.sd-about-body .sd-about-ul li::marker{color:var(--muted)}
+.pe-card-head .sd-about{margin-left:auto}
+.pe-card-head .pe-add-row .sd-about{margin-left:0}

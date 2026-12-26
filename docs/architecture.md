@@ -1,0 +1,70 @@
+# Architecture
+
+## Processes
+
+| Part | What it does |
+|---|---|
+| `sensord` (C, `sensord/`) | Started by the web app. Runs **one child process per sensor**. Each child loads that sensor's C plugin, calls `startup()` once and `acquire()` every sampling interval. |
+| C plugins (`sensord/templates/*.c`) | Talk to the chip (I2C) and publish raw values. Compiled at service start when the source changed (`sensorbuild.py`, gcc). |
+| RAM pool (`/run/sensor_ctx/<id>.json`) | Latest sample of each sensor: `{id, ts, seq, status, values, raw, error}`. Plugins can read each other's file (the ENS160 reads `aht21.json`). |
+| `sensorpipe.py` | Watches the pool, runs the sensor's `def derive(raw)`, stores raw + derived values in SQLite. |
+| `devserver.py` | HTTP server on port 8080: static files from `static/`, `/api/*`, `/hub/*`, `/ctl/*`. Starts `sensord`. |
+| `rollups.py` | Rollup tables, materialized computed metrics, retention, background recompute jobs. |
+
+All of this runs inside `room-iot.service`, so restarting the service restarts the web app, `sensord` and the plugins.
+
+## Data flow
+
+```mermaid
+flowchart LR
+  HW[Sensors on I2C0 / I2C1] --> PL[C plugin acquire]
+  SD[sensord: one process per sensor] --> PL
+  PL --> POOL["/run/sensor_ctx/ID.json (RAM pool)"]
+  POOL --> PIPE[sensorpipe: raw + def derive raw]
+  PIPE --> DB[(data/sensord/history.db)]
+  DB --> RU[rollups 5m / 1h / 6h]
+  DB --> CP[computed_readings]
+  DB --> API[devserver.py HTTP API :8080]
+  RU --> API
+  CP --> API
+  API --> UI[Web UI: Home, dashboards, Manage sensors / dashboards / controls]
+  MAN["drivers/ID/manifest.json"] --> SD
+  PREFS["data/sensor_prefs.json"] --> SD
+  PREFS --> PIPE
+  PAGES["data/pages.json"] --> API
+```
+
+## Configuration layers
+
+- **Hardware facts** (read-only in the UI): `drivers/<id>/manifest.json` for sensors, `controllers/<id>/manifest.json` for controls.
+- **User settings** (written by the UI, not in git because `data/` is ignored):
+  - `data/sensor_prefs.json`: sensor name, description, interval, enabled, order, derived readings.
+  - `data/pages.json`: dashboards (metrics, plots, layouts, detectors, top-bar order and visibility).
+  - `data/controller_prefs.json`: control name, enabled, shown on Home, order.
+- `devices.json`: device registry (controls are listed here).
+
+## Main files
+
+| File | Role |
+|---|---|
+| `drivers.py`, `driverapi.py` | Manifests + prefs, `/hub/drivers` |
+| `sensordapi.py`, `sensorbuild.py` | sensord control, plugin builds |
+| `derivepy.py` | Restricted Python for `def derive(raw)` |
+| `computepy.py` | Restricted Python for `def compute(sensors)` |
+| `pages.py`, `pageapi.py` | Dashboards and `/hub/pages` |
+| `detectors.py` | Python detectors |
+| `controllers.py` | Controls list and prefs |
+| `localapi.py` | `/api/*` for the room sensor (AHT20) |
+| `static/sensors.js`, `static/page-editor.js`, `static/controllers.js`, `static/home*.js`, `static/page.js` | Web UI pages |
+| `static/about-help.js` | Renderer for the About popups (bold subtitles + bullets) |
+
+## Web UI pages
+
+| URL | Page |
+|---|---|
+| `/home.html` | Home: Sensors, Dashboards, Controls lists, System & network |
+| `/page.html?id=<dashboard>` | A dashboard (e.g. `temp-humidity`, `air-quality`, `light`, `aht21-combo`) |
+| `/sensors.html?id=<sensor>` | Manage sensors |
+| `/page-editor.html` | Manage dashboards |
+| `/controllers.html` | Manage controls (shell, under development) |
+| `/ir-ac.html` | Control page, currently shows "Under development" |

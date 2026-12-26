@@ -1,0 +1,52 @@
+//// meta {"title": "AHT20 - real, I2C1 (user space)", "source": "custom", "sensors": ["aht20"], "note": "AHT20 on I2C1 (PA18 SCL / PA19 SDA), address 0x38 (fixed), away from the board's heat. Needs the i2c1 overlay and /dev/i2c-1 access (op0 in group i2c)."}
+//// startup
+#define BUS 1
+#define ADDR 0x38           /* fixed address 0x38; the AHT21 combo board has the same one but is on I2C0 (a different bus) */
+static int fd = -1;
+
+/* CRC-8, polynomial 0x31 (x^8 + x^5 + x^4 + 1), init 0xFF - from the AHT2x datasheet */
+static uint8_t crc8(const uint8_t *d, int n) {
+    uint8_t c = 0xFF;
+    for (int i = 0; i < n; i++) {
+        c ^= d[i];
+        for (int b = 0; b < 8; b++) c = (c & 0x80) ? (uint8_t)((c << 1) ^ 0x31) : (uint8_t)(c << 1);
+    }
+    return c;
+}
+
+int startup(void) {
+    fd = i2c_open(BUS, ADDR);
+    if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", BUS);
+    sleep_ms(40);                         /* >= 40 ms after power-on */
+    uint8_t q = 0x71, st = 0;             /* read the status byte */
+    if (i2c_write_read(fd, &q, 1, &st, 1)) return ctx_error("AHT20 did not ACK at 0x%02x", ADDR);
+    if (!(st & 0x08)) {                   /* bit 3 = calibration coefficients loaded */
+        uint8_t init[3] = {0xBE, 0x08, 0x00};
+        if (i2c_write(fd, init, 3)) return ctx_error("init command failed");
+        sleep_ms(10);
+        if (i2c_write_read(fd, &q, 1, &st, 1) || !(st & 0x08))
+            return ctx_error("calibration bit not set (status 0x%02x)", st);
+    }
+    log_msg("AHT20 ready, status 0x%02x", st);
+    return SENSOR_OK;
+}
+//// acquire
+int acquire(void) {
+    uint8_t cmd[3] = {0xAC, 0x33, 0x00}, b[7];   /* trigger one measurement */
+    if (i2c_write(fd, cmd, 3)) return ctx_error("trigger failed");
+    sleep_ms(80);                                 /* conversion takes ~75 ms */
+    for (int i = 0; ; i++) {
+        if (i2c_read(fd, b, 7)) return ctx_error("read failed");
+        if (!(b[0] & 0x80)) break;                /* bit 7 = busy */
+        if (i >= 5) return ctx_error("sensor still busy");
+        sleep_ms(20);
+    }
+    ctx_set_raw("%02x %02x %02x %02x %02x %02x %02x", b[0], b[1], b[2], b[3], b[4], b[5], b[6]);
+    if (crc8(b, 6) != b[6]) return ctx_error("CRC mismatch (got 0x%02x, want 0x%02x)", b[6], crc8(b, 6));
+    /* 20-bit humidity, then 20-bit temperature */
+    uint32_t rh = ((uint32_t)b[1] << 12) | ((uint32_t)b[2] << 4) | (b[3] >> 4);
+    uint32_t tr = ((uint32_t)(b[3] & 0x0F) << 16) | ((uint32_t)b[4] << 8) | b[5];
+    ctx_set("temp", rnd(tr * 200.0 / 1048576.0 - 50.0, 2));
+    ctx_set("hum", rnd(rh * 100.0 / 1048576.0, 2));
+    return SENSOR_OK;
+}

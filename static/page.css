@@ -1,0 +1,209 @@
+:root{
+  /* t104u: default text sizes of the t101u production look, expressed as the pre-t99u per-role
+     variables so the original fonts.js presets (S/M/L/XL) and per-role sliders scale them. */
+  --fs-label:12px; --fs-card:12px; /* t164u: M 11 -> 12 */ --fs-side:12px;
+}
+/* t101u: unified page styled to match the production op0-dht:8080 page.
+   Only rules that differ from (or are missing in) common.css / temp.css live here. */
+
+/* theme tokens of the production page */
+:root{ --muted:#6b7280; --chart-grid:#e2e6ea; --chart-axis:#8b95a1; --chart-label:#3d4753;
+  --ac-band:rgba(90,169,230,.16); --sel-band:rgba(100,108,122,.20); }
+:root[data-theme="dark"]{ --muted:#9aa3af; --chart-grid:#333c47; --chart-axis:#6b7684; --chart-label:#b7c1cf;
+  --ac-band:rgba(120,180,240,.15); --sel-band:rgba(150,160,178,.20); }
+
+body[data-page="custom"]{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans TC",sans-serif;font-size:var(--fs-ctl,13px)}
+
+/* header: production padding/gap (the page-nav row is kept for Room IoT navigation) */
+body[data-page="custom"] header{padding:8px 14px;gap:10px}
+@media (max-width:760px){ body[data-page="custom"] header{gap:6px;padding:6px 8px} }
+
+/* main area */
+body[data-page="custom"] .main{grid-template-columns:1fr 340px;gap:12px;padding:12px}
+
+/* KPI bar: one bordered bar, tiles split by 1px dividers */
+body[data-page="custom"] .nowbar{display:flex;align-items:stretch;gap:0;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px}
+body[data-page="custom"] .nowbar .div{display:block;width:1px;background:var(--line);flex:0 0 1px}
+body[data-page="custom"] .now{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:14px 18px}
+body[data-page="custom"] .now .lbl{font-size:var(--fs-label,11px);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+body[data-page="custom"] .now .big{font-size:var(--fs-big,34px);font-weight:700;line-height:1;
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px}
+body[data-page="custom"] .now .big span{font-size:calc(var(--fs-label,11px)*1.45);font-weight:600;color:var(--muted)}
+body[data-page="custom"] .now .big .ago{display:inline;margin-left:auto;font-size:12px;font-weight:400;
+  color:var(--muted);white-space:nowrap}
+body[data-page="custom"] .now .big b{color:var(--mc,var(--ink))}
+body[data-page="custom"] .nowbar[hidden]{display:none}
+@media (max-width:760px){
+  body[data-page="custom"] .now .big{font-size:calc(var(--fs-big,34px)*0.824)}
+  body[data-page="custom"] .nowbar{flex-wrap:wrap}
+  body[data-page="custom"] .now{flex:1 1 40%}
+}
+
+/* plot cards */
+body[data-page="custom"] .card .ct{font-size:var(--fs-card,11px);color:var(--muted)}
+body[data-page="custom"][data-layout="sbs"] .plots{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}
+body[data-page="custom"][data-layout="ud"]  .plots{grid-template-columns:1fr;grid-auto-rows:minmax(0,1fr)}
+body[data-page="custom"] .plots.n1{grid-template-columns:1fr}
+@media (max-width:760px){
+  body[data-page="custom"] .plots{grid-template-columns:1fr !important;grid-auto-rows:minmax(220px,1fr);overflow-y:auto}
+  body[data-page="custom"]{overflow:auto}
+  html:has(body[data-page="custom"]){overflow:auto}
+}
+
+/* sidebar text sizes of the production page */
+body[data-page="custom"] .grp>h3{font-size:calc(var(--fs-side,12px)*0.833);letter-spacing:.06em}
+body[data-page="custom"] .r label{font-size:var(--fs-side,12px);flex:0 0 66px}
+body[data-page="custom"] .r .unit{font-size:calc(var(--fs-side,12px)*0.917)}
+body[data-page="custom"] .r.checks label{font-size:var(--fs-side,12px)}
+body[data-page="custom"] .hint{font-size:calc(var(--fs-side,12px)*0.917)}
+body[data-page="custom"] #rangeBox .r label,body[data-page="custom"] .rangebox .r label{flex:0 0 40px}
+
+/* Plot settings: one Y min/max row per plot zone */
+#chartYBounds .r label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chartYBounds .r input[type=number]{flex:0 0 62px;width:62px}
+
+/* Additional info */
+.ps-stats label,.ps-rules label{flex:0 0 66px}
+.ps-rules .fl-sum{font-size:12px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ai-toggles{display:flex;flex-direction:column;gap:3px;margin-top:2px}
+.ai-toggles:empty{display:none}
+.ai-toggles label{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.ai-toggles .det-sum{font-size:11px;color:var(--muted);padding-left:20px}
+/* t156u: user-decided Show/Plot — one row per metric: name pill left, options right */
+#userDecidedBox .ud-row{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}
+#userDecidedBox .ud-pill{flex:0 1 auto;min-width:0;max-width:55%;
+  display:inline-flex;align-items:center;gap:5px;padding:1px 9px;border:1px solid var(--line);border-radius:999px;background:var(--bg);
+  font-size:12px;line-height:1.5;color:var(--ink)}
+#userDecidedBox .ud-opts{flex:0 0 auto;margin-left:auto;display:grid;grid-template-columns:auto auto;gap:8px;align-items:center}
+#userDecidedBox .ud-opt{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);white-space:nowrap;margin:0}
+#userDecidedBox .ud-pill-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#userDecidedBox .ud-fixed{cursor:default}
+#userDecidedBox .ud-fixed input:disabled{cursor:default}
+
+/* Data & sensor */
+.ds-sensor{margin-bottom:6px}
+.ds-sensor .ds-head{margin-bottom:0}
+.ds-sensor .ds-info a{color:inherit}
+.ds-links{gap:6px;margin-top:2px}
+.ds-links .sm,.ds-links a.sm{flex:1 1 0;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.pg-empty{padding:8px 0}
+
+/* Highlight rules dialog (same look as the production AC params dialog) */
+#hlModal{display:none;position:fixed;inset:0;z-index:300;align-items:center;justify-content:center;padding:16px}
+#hlModal:not([hidden]){display:flex}
+#hlModal .ac-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+#hlModal .ac-box{position:relative;z-index:1;width:min(420px,100%);max-height:min(90dvh,560px);overflow-y:auto;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:0 16px 48px rgba(0,0,0,.28)}
+#hlModal .ac-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+#hlModal .ac-head h3{margin:0;font-size:13px;font-weight:700}
+#hlClose{width:28px;height:28px;padding:0;font-size:16px;line-height:1}
+.pg-hl-list{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.pg-hl-item{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px}
+.pg-hl-add{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pg-hl-add input[type=number]{width:80px}
+
+/* t102u: header "updated Xs ago" chip (pre-t99u look) sits left of the status dot / clock */
+body[data-page="custom"] .updated-chip{font-size:var(--fs-small,12px)}
+body[data-page="custom"] .updated-chip[hidden]{display:none}
+
+/* t102u: chart caption = statistics (chart-label colour) + detector summary, as in pre-t99u */
+body[data-page="custom"] .card .ct .accap{color:var(--chart-label);font-weight:600;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;min-width:0}
+body[data-page="custom"] .accap-stats,body[data-page="custom"] .accap-sep{color:var(--chart-label)}
+body[data-page="custom"] .accap-tally{color:var(--acstate,var(--accent))}
+@media (max-width:760px){ body[data-page="custom"] .card .ct .accap{white-space:normal} }
+
+/* t102u: pan / zoom cursors */
+body[data-page="custom"] .cwrap canvas{cursor:crosshair;touch-action:none}
+body[data-page="custom"] .cwrap canvas.panning{cursor:grabbing}
+
+/* t102u: per-sensor sampling rate row in Data & Sensor */
+.ds-rate-row{margin-top:4px;margin-bottom:2px}
+.ds-rate-row label{flex:0 0 66px}
+.ds-rate-row input.ds-rate{flex:1 1 auto;min-width:0}
+.ds-rate-row .ds-rate-apply{flex:0 0 auto}
+.ds-rate-msg{margin:0 0 4px}
+
+/* t106u: "Edit page" link shaped as a button, same look as button.sm */
+a.navbtn{border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);text-decoration:none;padding:4px 8px;font-size:13px;cursor:pointer}
+a.navbtn:hover{background:var(--bg);border-color:var(--muted);text-decoration:none}
+
+/* t108u: Bool-Metric Highlight Rules modal & chart caption chips */
+#hlModal .hl-box{width:min(620px,100%);max-height:min(90dvh,640px);display:flex;flex-direction:column;gap:10px}
+.hl-list{display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:54vh}
+.hl-rule{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.hl-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hl-key-sel{flex:1 1 160px;min-width:130px;padding:4px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);font-size:12px}
+.hl-lbl-inp{flex:1 1 120px;min-width:100px;padding:4px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);font-size:12px}
+.hl-col-inp{width:34px;height:26px;padding:1px;border:1px solid var(--line);border-radius:4px;background:var(--panel);cursor:pointer}
+.hl-params label{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.hl-params input[type=number]{width:68px;padding:3px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);font-size:12px}
+.hl-charts{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.hl-charts-lbl{font-weight:600}
+.hl-charts label{display:inline-flex;align-items:center;gap:4px;color:var(--ink)}
+.hl-foot{display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
+.hl-foot .sp{flex:1}
+.hl-chip{display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:1px 6px;border:1px solid var(--line);border-radius:10px;font-size:11px;font-weight:600;color:var(--ink);background:var(--bg)}
+.hl-dot{display:inline-block;width:8px;height:8px;border-radius:1px} /* t160u: square swatch = interval band */
+
+/* t110u: Customizable N x M CSS Grid layouts, empty cell slot, and optional chart legend */
+.plots.pg-grid{display:grid;gap:10px;grid-template-columns:repeat(var(--pg-cols, 1), minmax(0, 1fr))}
+.pg-cell-empty{min-height:180px;border:1px dashed transparent;border-radius:6px;pointer-events:none}
+.laysel{display:flex;flex-wrap:wrap;gap:4px}
+.laysel button svg{width:18px;height:18px;fill:currentColor;stroke:currentColor}
+.pg-legend{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:2px 2px 4px;font-size:11px;color:var(--muted)}
+.pg-legend[hidden]{display:none}
+.pg-leg-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.pg-leg-sw{display:inline-block;width:10px;height:3px;border-radius:2px}
+@media (max-width:720px){
+  html:not([data-desktop-preview="1"]) .plots.pg-grid{grid-template-columns:1fr !important}
+  html:not([data-desktop-preview="1"]) .pg-cell-empty{display:none}
+}
+
+/* t112u: right sidebar fills the page height — the last visible section stretches down to the bottom.
+   flex-shrink 0 keeps sections at their natural height, so a taller sidebar still scrolls normally. */
+body[data-page="custom"] .panel{display:flex;flex-direction:column;min-height:0}
+body[data-page="custom"] .panel > .grp{flex-shrink:0}
+body[data-page="custom"] .panel > .grp:last-child{flex:1 0 auto}
+
+/* t113u: Y min – Y max inputs paired tightly */
+#chartYBounds .yb-pair{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;margin-left:auto}
+#chartYBounds .yb-pair input[type=number]{flex:0 0 68px;width:68px}
+#chartYBounds .yb-dash{flex:0 0 auto;color:var(--muted)}
+
+/* t125u: Stock market style (candlestick) toggle beside Desktop preview + compact Bar selector */
+#desktopPreviewRow.r.checks{flex-wrap:wrap;gap:4px 10px;align-items:center}
+#desktopPreviewRow.r.checks > label{flex:1 1 auto;width:auto}
+#desktopPreviewRow.r.checks > label.sms-label{flex:1 1 auto;white-space:nowrap}
+#desktopPreviewRow.r.checks > label.sms-label span{overflow:visible}
+#stockBarRow.r{margin-top:5px}
+#stockBarRow.r[hidden]{display:none}
+#stockBarRow.r > label{flex:0 0 auto}
+#stockBarRow.r select{flex:0 1 120px;min-width:0;padding:2px 6px;font-size:12px}
+.accap .accap-sms{color:var(--muted);font-weight:500;white-space:nowrap}
+
+/* t141u-b: sidebar interval control matches the Sensors page (stopwatch icon, Enter to apply, compact estimate) */
+.ds-rate-row{flex-wrap:wrap;align-items:center}
+.ds-rate-row .ds-sw{display:inline-flex;align-items:center;justify-content:center;color:var(--muted);flex:0 0 auto}
+.ds-rate-row .ds-sw-ic{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ds-rate-row input.ds-rate{flex:0 1 72px;width:72px;min-width:56px}
+.ds-rate-est{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;margin-left:2px}
+
+/* t141u-c: light loading indicator while a range loads (chart dims slightly, small spinner by the range info) */
+body.pg-loading .chart, body.pg-loading .pg-chart, body.pg-loading canvas { transition: opacity .15s; }
+body.pg-loading canvas { opacity: .55; }
+#histInfo.is-loading::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px;
+  border: 1.5px solid var(--line, #cfd5dc); border-top-color: var(--accent, #2563eb); border-radius: 50%;
+  vertical-align: -1px; animation: pg-spin .8s linear infinite; }
+@keyframes pg-spin { to { transform: rotate(360deg); } }
+
+/* t160u: highlight rule legend options */
+.hl-params .hl-chk{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.hl-params .hl-chk input{margin:0}
+
+/* t161u: middle-dot separator inside highlight legend chips, vertically centred like the stats separator */
+.hl-chip .hl-sep{display:inline-flex;align-items:center;align-self:center;line-height:1;color:var(--muted);font-weight:400}
+
+/* t164u: per-metric statistics coloured with the metric colour; "|" separators in the normal text colour */
+body[data-page="custom"] .accap .accap-gsep{color:var(--ink);white-space:pre}

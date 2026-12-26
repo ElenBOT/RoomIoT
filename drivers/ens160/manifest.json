@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "id": "ens160",
+  "model": "ENS160",
+  "vendor": "ScioSense",
+  "default_name": "ENS160 air quality",
+  "category": "air_quality",
+  "color": "#be185d",
+  "summary": "ENS160 metal-oxide (MOx) gas sensor on the AHT21+ENS160 combo module, I2C0, STANDARD mode. eCO₂ is an equivalent value derived from TVOC (not an NDIR CO₂ measurement).",
+  "protocol": "i2c",
+  "bus": "/dev/i2c-0",
+  "bus_num": 0,
+  "speed_khz": 100,
+  "address": "0x52",
+  "address_fixed": false,
+  "overlay": "i2c0",
+  "pins": [
+    {
+      "header_pin": 1,
+      "gpio": null,
+      "signal": "3V3",
+      "wire": "3V3 pin of the AHT21+ENS160 combo board (VIN is not connected)"
+    },
+    {
+      "header_pin": 6,
+      "gpio": null,
+      "signal": "GND",
+      "wire": "GND of the combo board (pin 9 / 14 / 20 / 25 are also GND)"
+    },
+    {
+      "header_pin": 5,
+      "gpio": "PA11",
+      "signal": "SCL",
+      "bus_fn": "TWI0_SCK (I2C0 SCL) → SCL of the combo board"
+    },
+    {
+      "header_pin": 3,
+      "gpio": "PA12",
+      "signal": "SDA",
+      "bus_fn": "TWI0_SDA (I2C0 SDA) → SDA of the combo board"
+    },
+    {
+      "header_pin": 6,
+      "gpio": null,
+      "signal": "ADD",
+      "wire": "ADD pin of the combo board → GND (ENS160 address 0x52)"
+    },
+    {
+      "header_pin": 1,
+      "gpio": null,
+      "signal": "CS",
+      "wire": "CS pin of the combo board → 3.3 V (selects I2C mode)"
+    },
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "VIN",
+      "wire": "VIN pin of the combo board: not connected"
+    },
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "NT",
+      "wire": "NT pin of the combo board: not connected"
+    }
+  ],
+  "supply_v": 3.3,
+  "sampling": {
+    "default_s": 60,
+    "min_s": 30,
+    "max_s": 3600
+  },
+  "driver": {
+    "kind": "c_plugin",
+    "plugin_c": "sensord/templates/ens160_i2c.c",
+    "template": "ens160_i2c",
+    "align": false,
+    "libs": "",
+    "depends_on": [
+      "aht21"
+    ],
+    "pool_file": "/run/sensor_ctx/ens160.json",
+    "reads_pool": [
+      "/run/sensor_ctx/aht21.json"
+    ],
+    "runs_in": "sensord"
+  },
+  "readings": [
+    {
+      "key": "eco2",
+      "label": "eCO₂",
+      "unit": "ppm",
+      "digits": 0,
+      "range": [
+        400,
+        65000
+      ],
+      "accuracy": "equivalent CO₂ from TVOC (trend indicator)",
+      "color": "#3b82c4",
+      "notes": "DATA_ECO2 (0x24, uint16 LE)."
+    },
+    {
+      "key": "tvoc",
+      "label": "TVOC",
+      "unit": "ppb",
+      "digits": 0,
+      "range": [
+        0,
+        65000
+      ],
+      "accuracy": "MOx, relative (baseline learns over days)",
+      "color": "#0f9d8e",
+      "notes": "DATA_TVOC (0x22, uint16 LE)."
+    },
+    {
+      "key": "aqi",
+      "label": "AQI",
+      "unit": "",
+      "digits": 0,
+      "range": [
+        1,
+        5
+      ],
+      "accuracy": "UBA index 1 (excellent) … 5 (unhealthy)",
+      "color": "#7c5cbf",
+      "notes": "DATA_AQI (0x21, bits 0-2)."
+    },
+    {
+      "key": "validity",
+      "label": "Validity",
+      "unit": "",
+      "digits": 0,
+      "range": [
+        0,
+        3
+      ],
+      "accuracy": "status flag",
+      "color": "#64748b",
+      "notes": "0 normal, 1 warm-up (~3 min), 2 initial start-up (first hour of a new chip), 3 invalid."
+    }
+  ],
+  "derived_py": "def derive(raw):\n    aqi = raw[\"aqi\"]\n    if aqi is None:\n        return None\n    names = [\"Excellent\", \"Good\", \"Moderate\", \"Poor\", \"Unhealthy\"]\n    return names[int(aqi) - 1] if 1 <= aqi <= 5 else None\n",
+  "derived_meta": {
+    "air_quality": {
+      "label": "Air quality",
+      "unit": "",
+      "color": "#0369a1",
+      "type": "text"
+    }
+  },
+  "notes": [
+    "Before every read the plugin writes the AHT21's raw temperature / humidity (from $SENSOR_CTX_DIR/aht21.json, /run/sensor_ctx under the service) to TEMP_IN / RH_IN for compensation.",
+    "Avoid placing the module in a direct fan / AC air stream: the heated sensing plates react to strong air flow.",
+    "Combo board pins: VIN not connected, 3V3 → 3.3 V, GND → GND, SCL → SCK0, SDA → SDA0, ADD → GND, CS → 3.3 V (I2C mode), NT not connected."
+  ],
+  "datasheet_notes": [
+    "PART_ID (0x00) = 0x0160. OPMODE (0x10): 0x02 = STANDARD gas sensing; a mode change restarts the warm-up.",
+    "TEMP_IN (0x13, Kelvin × 64) and RH_IN (0x15, %RH × 512), little-endian.",
+    "DATA_STATUS (0x20) bits 2-3 = validity flag."
+  ]
+}

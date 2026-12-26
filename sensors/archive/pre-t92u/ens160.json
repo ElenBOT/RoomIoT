@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "id": "ens160",
+  "name": "ENS160 air quality",
+  "model": "ENS160",
+  "vendor": "ScioSense",
+  "notes": "ENS160 on the AHT21+ENS160 module, I2C0 (PA11 SCL / PA12 SDA), address 0x52. Read by the C plugin in sensord (STANDARD mode); the AHT21 reading is written to TEMP_IN / RH_IN for compensation. Needs ~3 min warm-up after power-on; validity 2 = initial start-up (first hour of a new chip).",
+  "kind": "sensor",
+  "device_type": "air",
+  "mode": "real",
+  "protocol": {
+    "type": "i2c",
+    "bus": 0,
+    "address": 82,
+    "speed_khz": 100
+  },
+  "pins": [],
+  "sampling": {
+    "interval_s": 60,
+    "min_s": 30,
+    "max_s": 3600
+  },
+  "values": [
+    {
+      "key": "eco2",
+      "label": "eCO₂",
+      "unit": "ppm",
+      "min": 400,
+      "max": 65000,
+      "decimals": 0,
+      "color": "#3b82c4",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"eco2\")\n",
+      "get": "def get():\n    return ctx[\"ens160\"][\"eco2\"]\n"
+    },
+    {
+      "key": "tvoc",
+      "label": "TVOC",
+      "unit": "ppb",
+      "min": 0,
+      "max": 65000,
+      "decimals": 0,
+      "color": "#0f9d8e",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"tvoc\")\n",
+      "get": "def get():\n    return ctx[\"ens160\"][\"tvoc\"]\n"
+    },
+    {
+      "key": "aqi",
+      "label": "AQI",
+      "unit": "",
+      "min": 1,
+      "max": 5,
+      "decimals": 0,
+      "color": "#7c5cbf",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"aqi\")\n",
+      "get": "def get():\n    return ctx[\"ens160\"][\"aqi\"]\n"
+    },
+    {
+      "key": "validity",
+      "label": "Validity",
+      "unit": "",
+      "min": 0,
+      "max": 3,
+      "decimals": 0,
+      "color": "#64748b",
+      "script": "def read(ctx):\n    # one read of this reading; ctx[\"shared\"] holds what the sensor script returned\n    return ctx[\"shared\"].get(\"validity\")\n",
+      "get": "def get():\n    return ctx[\"ens160\"][\"validity\"]\n"
+    }
+  ],
+  "script": "# ENS160: OPMODE 0x10 = 0x02 (standard). DATA_AQI 0x21 (bits 0-2),\n# DATA_TVOC 0x22 (uint16 LE, ppb), DATA_ECO2 0x24 (uint16 LE, ppm).\n\ndef read(ctx):\n    addr = ctx[\"protocol\"][\"address\"]\n    i2c.write(addr, [0x10, 0x02])\n    aqi = bits(i2c.read(addr, 0x21, 1)[0], 0, 3)\n    tvoc = u16le(i2c.read(addr, 0x22, 2))\n    eco2 = u16le(i2c.read(addr, 0x24, 2))\n    return {\"eco2\": eco2, \"tvoc\": tvoc, \"aqi\": aqi}\n",
+  "test": {
+    "mock": {
+      "i2c": {
+        "0x52": {
+          "0x21": [
+            2
+          ],
+          "0x22": [
+            150,
+            0
+          ],
+          "0x24": [
+            88,
+            2
+          ]
+        }
+      }
+    }
+  },
+  "color": "#be185d",
+  "c": {
+    "source": "custom",
+    "startup": "#define BUS 0\n#define ADDR 0x52\n#define AHT_CTX \"/dev/shm/sensor_ctx/aht21.json\"\nstatic int fd = -1;\nint startup(void) {\n    fd = i2c_open(BUS, ADDR);\n    if (fd < 0) return ctx_error(\"cannot open /dev/i2c-%d\", BUS);\n    uint8_t reg = 0x00, id[2];\n    if (i2c_write_read(fd, &reg, 1, id, 2)) return ctx_error(\"ENS160 did not ACK at 0x%02x\", ADDR);\n    if ((id[0] | id[1] << 8) != 0x0160) return ctx_error(\"PART_ID 0x%04x, not an ENS160\", id[0] | id[1] << 8);\n    uint8_t mreg = 0x10, mode = 0;\n    if (i2c_write_read(fd, &mreg, 1, &mode, 1)) return ctx_error(\"cannot read OPMODE\");\n    if (mode != 0x02) {                           /* only switch when needed: a mode change restarts warm-up */\n        uint8_t set[2] = {0x10, 0x02};            /* OPMODE = STANDARD (gas sensing) */\n        if (i2c_write(fd, set, 2)) return ctx_error(\"cannot set OPMODE\");\n        log_msg(\"OPMODE 0x%02x -> STANDARD\", mode);\n        sleep_ms(50);\n    }\n    return SENSOR_OK;\n}\n",
+    "acquire": "/* compensation: write the AHT21's temperature / humidity (from its sensor_ctx file) */\nstatic void feed_compensation(void) {\n    char buf[2048];\n    double t, rh;\n    if (read_file(AHT_CTX, buf, sizeof buf) < 0) return;\n    if (json_number(buf, \"temp\", &t) || json_number(buf, \"hum\", &rh)) return;\n    unsigned tk = (unsigned)((t + 273.15) * 64.0 + 0.5);   /* TEMP_IN: Kelvin * 64 */\n    unsigned rr = (unsigned)(rh * 512.0 + 0.5);            /* RH_IN: %RH * 512 */\n    uint8_t w[5] = {0x13, tk & 0xff, tk >> 8, rr & 0xff, rr >> 8};   /* 0x13..0x16, auto-increment */\n    i2c_write(fd, w, 5);\n}\nint acquire(void) {\n    feed_compensation();\n    uint8_t reg = 0x20, b[6];         /* DATA_STATUS, DATA_AQI, DATA_TVOC (2), DATA_ECO2 (2) */\n    if (i2c_write_read(fd, &reg, 1, b, 6)) return ctx_error(\"read failed\");\n    ctx_set_raw(\"%02x %02x %02x %02x %02x %02x\", b[0], b[1], b[2], b[3], b[4], b[5]);\n    int validity = (b[0] >> 2) & 3;   /* 0 normal, 1 warm-up, 2 initial start-up, 3 invalid */\n    ctx_set(\"validity\", validity);\n    if (validity == 3) return ctx_error(\"invalid output (validity flag 3)\");\n    if (validity == 1) ctx_status(\"warming\");\n    ctx_set(\"aqi\", b[1] & 7);\n    ctx_set(\"tvoc\", b[2] | b[3] << 8);\n    ctx_set(\"eco2\", b[4] | b[5] << 8);\n    return SENSOR_OK;\n}\n",
+    "template": "ens160_i2c",
+    "libs": "",
+    "enabled": true,
+    "align": false
+  }
+}

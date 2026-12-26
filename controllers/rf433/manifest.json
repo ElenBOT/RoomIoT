@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "rf433",
+  "type": "rf433",
+  "model": "SYN115 433 MHz transmitter",
+  "summary": "433 MHz ASK transmitter module SYN115; the data input is driven by PA1. The antenna is a 14 cm wire, bent in a meander.",
+  "protocol": "gpio",
+  "gpio": "PA1",
+  "header_pin": 11,
+  "supply_v": 3.3,
+  "wired": true,
+  "software": "RF transmit is not implemented yet.",
+  "pins": [
+    {
+      "header_pin": 1,
+      "gpio": null,
+      "signal": "VCC",
+      "wire": "VCC of the SYN115 (3.3 V)"
+    },
+    {
+      "header_pin": 11,
+      "gpio": "PA1",
+      "signal": "DAT",
+      "wire": "DAT of the SYN115 ← PA1 (UART2 RX pin, used as a plain GPIO output)"
+    },
+    {
+      "header_pin": 6,
+      "gpio": null,
+      "signal": "GND",
+      "wire": "GND of the SYN115 (pin 9 / 14 / 20 / 25 are also GND)"
+    },
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "ANT",
+      "wire": "ANT → 14 cm wire antenna (meandered)"
+    }
+  ]
+}

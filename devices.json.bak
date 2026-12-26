@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "devices": [
+    {
+      "id": "temp",
+      "type": "temp_hum",
+      "name": "",
+      "icon": "🌡️",
+      "page": "index.html",
+      "nav": {
+        "visible": true,
+        "order": 1
+      },
+      "builtin": true,
+      "source": {
+        "kind": "real",
+        "model": "AHT20",
+        "api": "/api/current"
+      },
+      "sensor": "aht20"
+    },
+    {
+      "id": "ac",
+      "type": "ir_ac",
+      "name": "",
+      "icon": "❄️",
+      "page": "ir-ac.html",
+      "nav": {
+        "visible": true,
+        "order": 2
+      },
+      "builtin": true,
+      "source": {
+        "kind": "not_wired",
+        "model": "IR LED (dry-run)"
+      },
+      "sensor": "ir-led"
+    },
+    {
+      "id": "aht21",
+      "type": "custom",
+      "name": "AHT21 (Combo)",
+      "icon": "🌡️",
+      "page": "page.html?id=aht21",
+      "nav": {
+        "visible": true,
+        "order": 3
+      },
+      "builtin": false,
+      "source": {
+        "kind": "real",
+        "model": ""
+      },
+      "layout": {
+        "values": [
+          "aht21.temp",
+          "aht21.hum",
+          "aht21.feels_like",
+          "temp",
+          "hum",
+          "=dtemp",
+          "=dhum"
+        ],
+        "tiles": [
+          "aht21.temp",
+          "aht21.hum",
+          "aht21.feels_like",
+          "=dtemp",
+          "=dhum"
+        ],
+        "charts": [
+          {
+            "title": "AHT21 combo board",
+            "series": [
+              {
+                "value": "aht21.temp",
+                "color": "#c2410c"
+              },
+              {
+                "value": "aht21.hum",
+                "color": "#2f7fd1"
+              }
+            ],
+            "type": "line",
+            "range": "page"
+          },
+          {
+            "title": "Temperature: AHT21 vs AHT20",
+            "series": [
+              {
+                "value": "aht21.temp",
+                "color": "#c2410c"
+              },
+              {
+                "value": "temp",
+                "color": "#0e7490"
+              }
+            ],
+            "type": "line",
+            "range": "page"
+          },
+          {
+            "title": "Humidity: AHT21 vs AHT20",
+            "series": [
+              {
+                "value": "aht21.hum",
+                "color": "#2f7fd1"
+              },
+              {
+                "value": "hum",
+                "color": "#0e7490"
+              }
+            ],
+            "type": "line",
+            "range": "page"
+          },
+          {
+            "title": "Difference (AHT21 − AHT20)",
+            "series": [
+              {
+                "value": "=dtemp",
+                "color": "#c2410c"
+              },
+              {
+                "value": "=dhum",
+                "color": "#7c3aed"
+              }
+            ],
+            "type": "line",
+            "range": "page"
+          }
+        ],
+        "derived": [
+          {
+            "key": "=dtemp",
+            "label": "Temp diff vs AHT20",
+            "unit": "°C",
+            "decimals": 1,
+            "color": "#c2410c",
+            "expr": "aht21.temp - temp",
+            "refs": [
+              "aht21.temp",
+              "temp"
+            ]
+          },
+          {
+            "key": "=dhum",
+            "label": "Hum diff vs AHT20",
+            "unit": "%RH",
+            "decimals": 1,
+            "color": "#7c3aed",
+            "expr": "aht21.hum - hum",
+            "refs": [
+              "aht21.hum",
+              "hum"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "light",
+      "type": "light",
+      "name": "",
+      "icon": "💡",
+      "page": "light.html",
+      "nav": {
+        "visible": true,
+        "order": 4
+      },
+      "builtin": true,
+      "source": {
+        "kind": "real",
+        "model": "BH1750"
+      },
+      "sensor": "bh1750"
+    },
+    {
+      "id": "air",
+      "type": "air",
+      "name": "",
+      "icon": "🫧",
+      "page": "air.html",
+      "nav": {
+        "visible": true,
+        "order": 5
+      },
+      "builtin": true,
+      "source": {
+        "kind": "real",
+        "model": "ENS160"
+      },
+      "sensor": "ens160"
+    },
+    {
+      "id": "rf433",
+      "type": "rf433",
+      "name": "",
+      "icon": "📡",
+      "page": null,
+      "nav": {
+        "visible": false,
+        "order": 6
+      },
+      "builtin": true,
+      "source": {
+        "kind": "planned",
+        "model": "RF 433MHz"
+      },
+      "sensor": "rf433"
+    }
+  ]
+}

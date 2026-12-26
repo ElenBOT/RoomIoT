@@ -1,0 +1,80 @@
+/* t48u — per-role text sizes. Defaults = the sizes the pages used before (so M changes nothing).
+   fonts.js overrides the --fs-* custom properties inline on <html> for presets/custom sizes.
+   Loaded after common/temp/filters/datatools css so these rules win at equal specificity. */
+:root{
+  --fs-head:16px; --fs-nav:13px; --fs-big:34px; --fs-label:13px; --fs-card:13px;
+  --fs-axis:12px; --fs-side:13px; --fs-ctl:13px; --fs-small:12px;
+}
+@media (min-width:761px) and (max-width:1180px){ :root{ --fs-nav:12px; } }
+@media (max-width:760px){ :root{ --fs-head:14px; --fs-nav:12px; --fs-big:26px; --fs-small:12px; } }
+
+/* body & controls */
+body{font-size:var(--fs-ctl)}
+header button, header select, button.sm, #clock{font-size:var(--fs-ctl)}
+/* header title, page nav */
+header .brand,.header-bar .brand{font-size:var(--fs-head)}
+.pagenav a{font-size:var(--fs-nav)}
+/* small print */
+.updated-chip,.demo-badge,.ds-info{font-size:var(--fs-small)}
+/* big readings, labels and units */
+.now .big{font-size:var(--fs-big)}
+.now .lbl,.now .level,.status-pill{font-size:var(--fs-label)}
+.now .big span,.now.temp .big .feels-sec span{font-size:calc(var(--fs-label)*1.23)}
+.now .feels-sec{font-size:calc(var(--fs-label)*1.154)}
+.now .feels-sec b{font-size:calc(var(--fs-label)*1.385)}
+.now .feels-sec .feels-k{font-size:calc(var(--fs-label)*.846)}
+/* chart titles + stat captions */
+.card .ct{font-size:var(--fs-card)}
+/* sidebar */
+.grp>h3,.r label,.r .unit,.r.checks label,.hint{font-size:var(--fs-side)}
+.r label{flex-basis:5.08em}
+#rangeBox .r label,.rangebox .r label{flex-basis:3.08em}
+.stat-checks label{font-size:calc(var(--fs-side)*.92)}
+#feelsToggleRow.r.checks > label,#desktopPreviewRow.r.checks > label{font-size:var(--fs-side)}
+.ds-btns button,.ds-btns button.about-btn{font-size:calc(var(--fs-side)*.92)}
+.ds-btns .ds-ic{font-size:calc(var(--fs-side)*1.15)}
+@media (max-width:760px){
+  .nowbar.cols-3 .now .big{font-size:calc(var(--fs-big)*.846)}
+  .nowbar.cols-3 .now .big span{font-size:var(--fs-label)}
+  .now .feels-sec b{font-size:calc(var(--fs-label)*1.154)}
+  .stat-checks label{font-size:calc(var(--fs-side)*.846)}
+  #feelsToggleRow.r.checks > label{font-size:calc(var(--fs-side)*.923)}
+}
+
+/* ---- text size row in Display + modal ---- */
+.r.fontrow #fontSel{flex:1 1 auto;min-width:0}
+#fontGear{flex:0 0 auto;width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+#fontGear svg{width:15px;height:15px;display:block}
+#fsModal{display:none;position:fixed;inset:0;z-index:330;align-items:center;justify-content:center;padding:12px}
+#fsModal.open{display:flex}
+#fsModal .ac-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+#fsModal .ac-box{position:relative;z-index:1;width:min(440px,100%);max-height:min(94dvh,720px);
+  display:flex;flex-direction:column;background:var(--panel);color:var(--ink);
+  border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 16px 48px rgba(0,0,0,.28)}
+#fsModal .ac-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex:0 0 auto}
+#fsModal .ac-head h3{margin:0;font-size:14px;font-weight:700}
+#fsClose{width:30px;height:30px;padding:0;font-size:18px;line-height:1;display:inline-flex;align-items:center;justify-content:center;font-size:18px}
+#fsModal .fs-top{flex:0 0 auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+#fsModal .fs-cur{margin-left:auto;font-size:12px;font-weight:700;color:var(--accent)}
+#fsModal .fs-chip{padding:4px 10px;font-size:13px;border-radius:999px}
+#fsModal .fs-chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+#fsList{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:2px}
+.fs-row{padding:6px 0;border-top:1px solid var(--line)}
+.fs-row:first-child{border-top:none}
+.fs-l{display:flex;align-items:baseline;gap:8px;min-width:0}
+.fs-name{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600}
+.fs-def{flex:0 0 auto;font-size:11px;color:var(--muted)}
+.fs-c{display:flex;align-items:center;gap:8px;margin-top:3px}
+.fs-c input[type=range]{flex:1 1 auto;min-width:0;height:22px;margin:0;accent-color:var(--accent)}
+.fs-c input[type=number]{flex:0 0 58px;width:58px;height:30px;box-sizing:border-box;text-align:center;padding:2px 4px}
+.fs-c .fs-px{flex:0 0 auto;color:var(--muted);font-size:12px;margin-left:-4px}
+#fsModal .fs-foot{flex:0 0 auto;display:flex;gap:8px;margin-top:8px}
+#fsModal .fs-note{flex:0 0 auto;margin:6px 0 0;font-size:11.5px;color:var(--muted);line-height:1.35}
+
+/* t112u/t156u: text-size preset buttons S M L XL */
+.fs-presets{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.fs-presets button{min-width:30px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:7px;
+  background:var(--panel);color:var(--ink);font-size:12px;line-height:1;cursor:pointer;white-space:nowrap}
+.fs-presets button:hover{border-color:var(--muted)}
+.fs-presets button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.fs-presets button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}

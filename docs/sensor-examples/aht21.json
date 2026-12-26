@@ -1,0 +1,77 @@
+{
+  "format": "roomiot-sensors",
+  "schema_version": 1,
+  "board": "Orange Pi Zero (H2+)",
+  "sensors": [
+    {
+      "schema_version": 1,
+      "id": "aht21",
+      "name": "AHT21 temperature & humidity",
+      "model": "AHT21",
+      "vendor": "Aosong (ASAIR)",
+      "notes": "",
+      "kind": "sensor",
+      "device_type": "temp_hum",
+      "mode": "dry_run",
+      "protocol": {
+        "type": "i2c",
+        "bus": 0,
+        "address": 56,
+        "speed_khz": 100
+      },
+      "pins": [],
+      "sampling": {
+        "interval_s": 60,
+        "min_s": 2,
+        "max_s": 3600
+      },
+      "values": [
+        {
+          "key": "temp",
+          "label": "Temperature",
+          "unit": "°C",
+          "min": -40,
+          "max": 85,
+          "decimals": 1,
+          "color": "#e0663d"
+        },
+        {
+          "key": "hum",
+          "label": "Humidity",
+          "unit": "%RH",
+          "min": 0,
+          "max": 100,
+          "decimals": 1,
+          "color": "#2f7fd1"
+        },
+        {
+          "key": "feels_like",
+          "label": "Feels like",
+          "unit": "°C",
+          "min": -10,
+          "max": 60,
+          "decimals": 1,
+          "color": "#0f766e"
+        }
+      ],
+      "script": "# AHT21: trigger 0xAC 0x33 0x00, wait 80 ms, read 7 bytes:\n# status, 20-bit humidity, 20-bit temperature, CRC-8 (poly 0x31, init 0xFF).\n\ndef read(ctx):\n    addr = ctx[\"protocol\"][\"address\"]\n    i2c.write(addr, [0xAC, 0x33, 0x00])\n    sleep_ms(80)\n    b = i2c.read_raw(addr, 7)\n    if b[0] & 0x80:\n        fail(\"sensor busy\")\n    if crc8(b[0:6]) != b[6]:\n        fail(\"CRC mismatch\")\n    hr = (b[1] << 12) | (b[2] << 4) | (b[3] >> 4)\n    tr = ((b[3] & 0x0F) << 16) | (b[4] << 8) | b[5]\n    hum = hr / 1048576 * 100\n    temp = tr / 1048576 * 200 - 50\n    return {\"temp\": rnd(temp, 1), \"hum\": rnd(hum, 1), \"feels_like\": rnd(apparent_temp(temp, hum), 1)}\n",
+      "test": {
+        "mock": {
+          "i2c": {
+            "0x38": {
+              "raw": [
+                28,
+                148,
+                253,
+                245,
+                247,
+                206,
+                35
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

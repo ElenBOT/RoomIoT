@@ -1,0 +1,50 @@
+/* t132u: shared download modal (Overview + page view). Flat look: square corners, except the time range,
+   which copies the page sidebar's rounded time selection exactly (t133u). */
+.dlm-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;flex:0 0 auto;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:0;cursor:pointer}
+.dlm-icon-btn svg{width:16px;height:16px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dlm-icon-btn:hover,.dlm-icon-btn:focus-visible{border-color:var(--accent);color:var(--accent)}
+.header-bar .dlm-icon-btn{width:32px;height:32px;border-color:transparent;background:transparent}
+
+.dlm{position:fixed;inset:0;z-index:400;display:flex;align-items:center;justify-content:center;padding:16px}
+.dlm[hidden]{display:none}
+.dlm .dlm-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+.dlm .dlm-box{position:relative;z-index:1;width:min(440px,100%);max-height:min(92dvh,720px);overflow-y:auto;
+  background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:0;padding:12px 14px;
+  box-shadow:0 16px 48px rgba(0,0,0,.28);display:flex;flex-direction:column;gap:10px}
+.dlm-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dlm-head h3{margin:0;font-size:14px;font-weight:700}
+.dlm-x{width:28px;height:28px;padding:0;font-size:16px;line-height:1}
+.dlm-sec{display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--line)}
+.dlm-lbl{font-size:12px;font-weight:700;color:var(--muted)}
+/* square corners except the copied sidebar time picker, which keeps its own look */
+.dlm input,.dlm button,.dlm select{border-radius:0}
+.dlm .rangebox input,.dlm .rangebox button,.dlm .quick button{border-radius:7px}
+
+/* t133u: the time range is the page sidebar's .rangebox + .quick, styled only by the shared sidebar
+   rules (common.css, fonts.css, page.css). Only the outer spacing is set here. */
+.dlm .rangebox{margin-bottom:6px}
+.dlm .quick{margin:0}
+
+.dlm-info{margin:0;font-variant-numeric:tabular-nums}
+.dlm-info.bad,.dlm .bad{color:var(--bad)}
+
+.dlm-tree{display:flex;flex-direction:column;max-height:260px;overflow-y:auto}
+.dlm-row{display:flex;align-items:center;gap:7px;font-size:13px;padding:3px 0;cursor:pointer;min-width:0}
+.dlm-row input{margin:0;flex:0 0 auto}
+.dlm-all{font-weight:700;border-bottom:1px solid var(--line)}
+.dlm-chart{display:flex;flex-direction:column}
+.dlm-cname{font-weight:600}
+.dlm-arow{padding-left:22px;color:var(--muted)}
+.dlm-aname{flex:0 0 auto;white-space:nowrap}
+.dlm-pills{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0}
+.dlm-empty{margin:4px 0}
+
+.dlm-fmt{flex-direction:row;align-items:center;gap:14px}
+.dlm-fmtopts{display:flex;gap:14px}
+.dlm-fmtopts label{display:inline-flex;align-items:center;gap:5px;font-size:13px;cursor:pointer}
+.dlm-foot{display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
+.dlm-msg{flex:1 1 auto;font-size:12px;color:var(--muted)}
+html.dlm-open,html.dlm-open body{overflow:hidden}
+/* page header: keep the icon with the other header buttons on narrow screens (common.css order rules) */
+.header-bar #pgDlBtn{order:5;flex:0 0 auto;height:30px}

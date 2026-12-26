@@ -1,0 +1,54 @@
+{
+  "format": "roomiot-sensors",
+  "schema_version": 1,
+  "board": "Orange Pi Zero (H2+)",
+  "sensors": [
+    {
+      "schema_version": 1,
+      "id": "my-i2c",
+      "name": "I²C sensor",
+      "model": "I2C-REG",
+      "vendor": "",
+      "notes": "Reads one 16-bit register and scales it. Edit the address, the register and the scaling formula.",
+      "kind": "sensor",
+      "device_type": "generic",
+      "mode": "dry_run",
+      "protocol": {
+        "type": "i2c",
+        "bus": 0,
+        "address": 64,
+        "speed_khz": 100
+      },
+      "pins": [],
+      "sampling": {
+        "interval_s": 60,
+        "min_s": 30,
+        "max_s": 3600
+      },
+      "values": [
+        {
+          "key": "value",
+          "label": "Value",
+          "unit": "",
+          "min": -32768,
+          "max": 32767,
+          "decimals": 2,
+          "color": "#5b6b7a"
+        }
+      ],
+      "script": "# Generic I2C register: signed 16-bit big-endian at REG, then scale + offset.\nREG = 0x00\nSCALE = 0.01\nOFFSET = 0\n\ndef read(ctx):\n    addr = ctx[\"protocol\"][\"address\"]\n    raw = i2c.read(addr, REG, 2)\n    return {\"value\": s16be(raw) * SCALE + OFFSET}\n",
+      "test": {
+        "mock": {
+          "i2c": {
+            "0x40": {
+              "0x00": [
+                9,
+                154
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

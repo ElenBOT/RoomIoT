@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "id": "aht21",
+  "model": "AHT21",
+  "vendor": "Aosong (ASAIR)",
+  "default_name": "AHT21 (ENS160 combo)",
+  "category": "temp_hum",
+  "color": "#2563eb",
+  "summary": "AHT21 on the AHT21+ENS160 combo module, I2C0. It reads the micro-climate next to the ENS160 (warmer than the room) and feeds the ENS160 temperature / humidity compensation.",
+  "protocol": "i2c",
+  "bus": "/dev/i2c-0",
+  "bus_num": 0,
+  "speed_khz": 100,
+  "address": "0x38",
+  "address_fixed": true,
+  "overlay": "i2c0",
+  "pins": [
+    {
+      "header_pin": 1,
+      "gpio": null,
+      "signal": "3V3",
+      "wire": "3V3 pin of the AHT21+ENS160 combo board (VIN is not connected)"
+    },
+    {
+      "header_pin": 6,
+      "gpio": null,
+      "signal": "GND",
+      "wire": "GND of the combo board (pin 9 / 14 / 20 / 25 are also GND)"
+    },
+    {
+      "header_pin": 5,
+      "gpio": "PA11",
+      "signal": "SCL",
+      "bus_fn": "TWI0_SCK (I2C0 SCL) → SCL of the combo board"
+    },
+    {
+      "header_pin": 3,
+      "gpio": "PA12",
+      "signal": "SDA",
+      "bus_fn": "TWI0_SDA (I2C0 SDA) → SDA of the combo board"
+    },
+    {
+      "header_pin": 6,
+      "gpio": null,
+      "signal": "ADD",
+      "wire": "ADD pin of the combo board → GND"
+    },
+    {
+      "header_pin": 1,
+      "gpio": null,
+      "signal": "CS",
+      "wire": "CS pin of the combo board → 3.3 V (selects I2C mode)"
+    },
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "VIN",
+      "wire": "VIN pin of the combo board: not connected"
+    },
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "NT",
+      "wire": "NT pin of the combo board: not connected"
+    }
+  ],
+  "supply_v": 3.3,
+  "sampling": {
+    "default_s": 60,
+    "min_s": 2,
+    "max_s": 3600
+  },
+  "driver": {
+    "kind": "c_plugin",
+    "plugin_c": "sensord/templates/aht21_i2c.c",
+    "template": "aht21_i2c",
+    "align": false,
+    "libs": "",
+    "depends_on": [],
+    "pool_file": "/run/sensor_ctx/aht21.json",
+    "runs_in": "sensord",
+    "used_by": [
+      "ens160"
+    ]
+  },
+  "readings": [
+    {
+      "key": "temp",
+      "label": "Temperature",
+      "unit": "°C",
+      "digits": 1,
+      "range": [
+        -40,
+        85
+      ],
+      "accuracy": "±0.3 °C typ.",
+      "resolution": "0.01 °C",
+      "color": "#e0663d",
+      "notes": "Reads several °C above room temperature: the ENS160 heater and the board warm the module."
+    },
+    {
+      "key": "hum",
+      "label": "Humidity",
+      "unit": "%RH",
+      "digits": 1,
+      "range": [
+        0,
+        100
+      ],
+      "accuracy": "±2 %RH typ.",
+      "resolution": "0.024 %RH",
+      "color": "#2f7fd1",
+      "notes": "Lower than the room RH because the air around the module is warmer (same water vapour, higher saturation pressure)."
+    }
+  ],
+  "derived_py": "def derive(raw):\n    t = raw[\"temp\"]      # °C\n    rh = raw[\"hum\"]      # %RH\n    if t is None or rh is None:\n        return None\n    # water vapour pressure (hPa), Magnus form\n    e = (rh / 100.0) * 6.105 * math.exp(17.27 * t / (237.7 + t))\n    # Apparent temperature (Steadman / Australian BoM), indoor so wind = 0\n    return round(t + 0.33 * e - 4.0, 2)\n",
+  "derived_meta": {
+    "feels_like": {
+      "label": "Feels like",
+      "unit": "°C",
+      "digits": 1,
+      "color": "#0f766e"
+    }
+  },
+  "notes": [
+    "The raw (uncorrected) values in the shared pool file are what the ENS160 plugin writes to TEMP_IN / RH_IN, so keep this sensor enabled while the ENS160 runs.",
+    "To show a room estimate from this sensor add a derived reading, e.g. temp_cal = temp - 5.4 and hum_cal = magnus_rh(hum, temp, temp - 5.4). A fixed offset drifts when a fan or the AC moves the air.",
+    "Shares I2C0 with the ENS160 (0x52) and the BH1750 (0x23).",
+    "Combo board pins: VIN not connected, 3V3 → 3.3 V, GND → GND, SCL → SCK0, SDA → SDA0, ADD → GND, CS → 3.3 V (I2C mode), NT not connected."
+  ],
+  "datasheet_notes": [
+    "Same command set as the AHT20: 0xAC 0x33 0x00 trigger, ≥ 80 ms conversion, 7-byte read with CRC-8 (0x31, init 0xFF).",
+    "Status register bit 3 = calibration loaded, bit 7 = busy."
+  ]
+}
