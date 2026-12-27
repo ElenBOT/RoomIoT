@@ -39,6 +39,11 @@ def proxied(handler):
 def reload_sensord():
     SB.write_conf(_defs())
     r = SB.sensord_cmd("reload")
+    try:
+        import mqttsub
+        mqttsub.notify()
+    except Exception:  # noqa: BLE001
+        pass
     return {"reloaded": bool(r.get("ok")), "running": bool(r.get("running"))}
 
 
@@ -278,3 +283,8 @@ def boot(log):
             SB.sensord_cmd("reload")      # a running sensord re-reads the conf (interval / enabled / new builds)
     else:
         SB.sensord_cmd("reload")
+    try:
+        import mqttsub
+        mqttsub.start(log)
+    except Exception as e:  # noqa: BLE001
+        log("mqtt subscriber not started: %r" % (e,))

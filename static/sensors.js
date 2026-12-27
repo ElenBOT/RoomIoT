@@ -94,7 +94,7 @@ function msgEl(id){ const m=el("span","hm-msg"); m.id=id; m.setAttribute("role",
 function setMsg(id, text, kind){ const m=$("#"+id); if(m){ m.textContent=text||""; m.className="hm-msg"+(kind?" hm-"+kind:""); } }
 
 /* ---------------- hardware connection settings (fields come from hardware_schema) ---------------- */
-const PROTO_LABELS={i2c:"I2C", spi:"SPI", uart:"UART", gpio:"GPIO / 1-Wire", wifi:"WiFi (HTTP)", ble:"BLE", virtual:"Virtual"};
+const PROTO_LABELS={i2c:"I2C", spi:"SPI", uart:"UART", gpio:"GPIO / 1-Wire", mqtt:"MQTT", virtual:"Virtual"};
 const WIRED_PROTO=["i2c","spi","uart","gpio"];
 function savedTransport(d){ return (d&&d.hardware&&d.hardware.transport)||"i2c"; }
 function draftTransport(d){ return (DRAFT&&d&&DRAFT.id===d.id&&DRAFT.transport)||savedTransport(d); }
@@ -115,7 +115,7 @@ function hwSnapshot(d){ return valuesOf(protoFields(d, savedTransport(d)), d.har
 function hwCheck(d, values, enabled){
   const errors={}, warnings=[], clean={}, fields=hwFields(d), sc=d.hardware_schema||{};
   const i2c=draftTransport(d)==="i2c";
-  const wifi=draftTransport(d)==="wifi";
+  const mqtt=draftTransport(d)==="mqtt";
   for(const [k,f] of Object.entries(fields)){
     const v=String(values[k]==null?"":values[k]).trim();
     let typ=f.type||"string", lo=f.min, hi=f.max, label=f.label||k;
@@ -137,7 +137,7 @@ function hwCheck(d, values, enabled){
       if(v.length>limit||/[\x00-\x1f\x7f]/.test(v)) errors[k]=label+" must be text of at most "+limit+" characters without control characters.";
       else if(!v&&!f.optional) errors[k]=label+" is required.";
       else if(f.pattern&&v&&!new RegExp("^(?:"+f.pattern+")$").test(v)) errors[k]=label+" has an invalid format"+(f.help?": "+f.help:"")+".";
-      else if(wifi&&k==="url"&&v&&(!/^https?:\/\/[^\s/?#]+/.test(v)||/\s/.test(v))) errors[k]=label+" must start with http:// or https:// and name a host.";
+      else if(mqtt&&k==="topic"&&v&&(v.startsWith("/")||v.endsWith("/")||v.includes("//"))) errors[k]=label+" must not start or end with '/' or contain '//'.";
       else clean[k]=v;
     }
   }
@@ -300,6 +300,28 @@ async function togglePower(){
   }
 }
 
+function expectedPayload(d){
+  const ex={temp:21.5, hum:50.0, lux:120.0, aqi:2, tvoc:110, eco2:560, validity:0, value:25.0};
+  const o={};
+  for(const r of d.readings||[]) o[r.key]=ex[r.key]!=null?ex[r.key]:1.0;
+  return JSON.stringify(o);
+}
+function mqttPreview(d){
+  const box=el("div","sd-mqtt-preview"); box.id="sdMqttPreview";
+  const pl=el("p","sd-mqtt-line"); pl.id="sdMqttPayload";
+  pl.appendChild(el("span","sd-mqtt-k","Payload: "));
+  const code=el("code","sd-mono",expectedPayload(d)); pl.appendChild(code);
+  box.appendChild(pl);
+  const si=d.sampling_info||{}, meta=savedTransport(d)==="mqtt"?si.meta:null;
+  if(meta){
+    const bits=[];
+    if(meta.node) bits.push("Node: "+meta.node);
+    if(meta.sampling_interval_s!=null) bits.push("reported interval: "+meta.sampling_interval_s+" s");
+    if(bits.length){ const n=el("p","sd-mqtt-line sd-mqtt-node",bits.join(" · ")); n.id="sdMqttNode"; box.appendChild(n); }
+  }
+  return box;
+}
+
 function hardwareEditor(d){
   const wrap=el("div","sd-hw-editor"); wrap.id="sdHwEditor";
   const dt=draftTransport(d);
@@ -330,8 +352,7 @@ function hardwareEditor(d){
     inp.setAttribute("aria-describedby","sdHwMessages");
     if(f.type==="integer") inp.inputMode="numeric";
     if(f.type==="hex") inp.placeholder="0x38";
-    if(dt==="wifi"&&k==="url") inp.placeholder="http://host:8080/api/latest";
-    if(dt==="ble"&&k==="address") inp.placeholder="AA:BB:CC:DD:EE:FF";
+    if(dt==="mqtt"&&k==="topic"){ inp.placeholder="roomiot/sensors/"+d.id; if(!inp.value) inp.value="roomiot/sensors/"+d.id; }
     if(dt==="uart"&&k==="device") inp.placeholder="/dev/ttyS1";
     if(dt==="gpio"&&k==="pin") inp.placeholder="PA6";
     let hint=def[k]==null||def[k]===""?"":("Default: "+String(def[k]));
@@ -347,6 +368,7 @@ function hardwareEditor(d){
     grid.appendChild(lab);
   }
   wrap.appendChild(grid);
+  if(dt==="mqtt") wrap.appendChild(mqttPreview(d));
   const wired=WIRED_PROTO.includes(dt);
   const pins=wired?pinsEditor(d):null; if(pins) wrap.appendChild(pins);
   const msgs=el("div","sd-hw-messages"); msgs.id="sdHwMessages"; msgs.setAttribute("aria-live","polite"); wrap.appendChild(msgs);
@@ -478,6 +500,7 @@ function pinsEditor(d){
 /* ---------------- t146u: draft (Save changes / Cancel) ---------------- */
 function snapshot(d){
   const snap={id:d.id, name:d.name||"", description:d.description||"", enabled:!!d.enabled, interval:String(d.sampling.interval_s),
+          timeout:String((d.sampling_info&&d.sampling_info.timeout_s!=null)?d.sampling_info.timeout_s:""),
           items:itemsOfSaved(d).map(cleanItem)};
   snap.transport=savedTransport(d);
   snap.hardware=hwSnapshot(d);
@@ -490,6 +513,7 @@ function isDirty(){
   const d=cur(); if(!d||!DRAFT||DRAFT.id!==d.id) return false;
   const b=snapshot(d);
   if(DRAFT.name.trim()!==b.name || (DRAFT.description||"").trim()!==b.description || DRAFT.enabled!==b.enabled || String(DRAFT.interval).trim()!==b.interval) return true;
+  if(savedTransport(d)==="mqtt"&&DRAFT.timeout!=null&&String(DRAFT.timeout).trim()!==b.timeout) return true;
   if(hwChanged(d)||pinsChanged(d)) return true;
   if(JSON.stringify(DRAFT.items.map(cleanItem))!==JSON.stringify(b.items)) return true;
   if(EDIT&&EDIT.id===d.id&&EDIT.rows.length) return true;
@@ -508,16 +532,21 @@ function markDirty(){
 }
 function syncDraftFromForm(){
   if(!DRAFT) return;
-  const nm=$("#sdName"), ds=$("#sdDesc"), iv=$("#sdInterval");
+  const nm=$("#sdName"), ds=$("#sdDesc"), iv=$("#sdInterval"), to=$("#sdTimeout");
   if(nm) DRAFT.name=nm.value;
   if(ds) DRAFT.description=ds.value;
-  if(iv) DRAFT.interval=iv.value;
+  if(iv&&!iv.readOnly) DRAFT.interval=iv.value;
+  if(to&&!to.readOnly) DRAFT.timeout=to.value;
 }
 function validateDraft(d){
   syncDraftFromForm();
   const n=Math.round(Number(DRAFT.interval));
-  if(String(DRAFT.interval).trim()===""||!isFinite(n)||n!==Number(DRAFT.interval)||!(n>=d.sampling.min_s&&n<=d.sampling.max_s))
+  if(savedTransport(d)!=="mqtt"&&(String(DRAFT.interval).trim()===""||!isFinite(n)||n!==Number(DRAFT.interval)||!(n>=d.sampling.min_s&&n<=d.sampling.max_s)))
     return "Interval must be a whole number of seconds from "+d.sampling.min_s+" to "+d.sampling.max_s;
+  if(savedTransport(d)==="mqtt"&&DRAFT.timeout!=null){
+    const t=Number(DRAFT.timeout);
+    if(String(DRAFT.timeout).trim()===""||!Number.isInteger(t)||t<5||t>86400) return "Offline timeout must be a whole number of seconds from 5 to 86400";
+  }
   if(DRAFT.name.trim().length>48) return "Name must be at most 48 characters";
   if((DRAFT.description||"").trim().length>200) return "Description must be at most 200 characters";
   if(DRAFT.hardware&&d.hardware){
@@ -551,7 +580,9 @@ async function saveChanges(){
   if((DRAFT.description||"").trim()!==b.description) patch.description=(DRAFT.description||"").trim();
   if(DRAFT.enabled!==b.enabled) patch.enabled=DRAFT.enabled;
   const n=Math.round(Number(DRAFT.interval));
-  if(n!==Number(b.interval)) patch.sampling={interval_s:n};
+  if(savedTransport(d)!=="mqtt"&&n!==Number(b.interval)) patch.sampling={interval_s:n};
+  if(savedTransport(d)==="mqtt"&&DRAFT.timeout!=null&&String(DRAFT.timeout).trim()!==b.timeout)
+    patch.sampling=Object.assign(patch.sampling||{},{timeout_s:Number(DRAFT.timeout)});
   const items=DRAFT.items.map(cleanItem);
   const itemsChanged=JSON.stringify(items)!==JSON.stringify(b.items);
   if(itemsChanged) patch.derived_items=items;
@@ -650,9 +681,10 @@ const ABOUT = {
       "Chip, supply, dependencies and default connection settings come from `drivers/"+d.id+"/manifest.json`. Connection changes are saved as user preferences and restart this sensor without recompiling."]},
     {h:"Header pins", items:[
       "The wiring table records your actual connections. Editing it does not change the board's pin mapping or restart the sensor.",
-      "The wiring table is shown only for wired protocols (I2C, SPI, UART, GPIO / 1-Wire). WiFi, BLE and Virtual have no wiring."]},
+      "The wiring table is shown only for wired protocols (I2C, SPI, UART, GPIO / 1-Wire). MQTT and Virtual have no wiring."]},
     {h:"Protocol", items:[
-      "Protocol chooses how this sensor is reached: I2C, SPI, UART, GPIO / 1-Wire, WiFi (HTTP), BLE or Virtual. A new sensor starts with its driver's default protocol and module pins.",
+      "Protocol chooses how this sensor is reached: I2C, SPI, UART, GPIO / 1-Wire, MQTT or Virtual. A new sensor starts with its driver's default protocol and module pins.",
+      "MQTT: a remote node publishes readings to the MQTT broker on this board. Every driver supports MQTT; the payload uses the driver's reading keys.",
       "If the protocol is not one the driver implements, the sensor reports Disconnected when turned on."]},
     {h:"Raw reading specs", items:[
       "Datasheet range, accuracy and resolution of each raw reading."]},
@@ -815,10 +847,25 @@ function buildSections(p, d){
   s4.appendChild(el("h4","sd-h4","Default derive(raw)")); const dp=el("pre","sd-json sd-mono"); dp.id="sdDefaultPy"; dp.textContent=d.derived_py_default||""; s4.appendChild(dp);
   p.appendChild(s4);
 
-  /* 3. Sampling interval */
-  const s2=card(3,"Sampling interval","sdIntervalSec", "interval", "About sampling interval", d=>ABOUT.interval(d));
-  const iv=el("input"); iv.id="sdInterval"; iv.type="number"; iv.min=d.sampling.min_s; iv.max=d.sampling.max_s; iv.step=1; iv.value=DRAFT.interval; iv.inputMode="numeric";
+  /* 3. Sampling: Sampling interval, Offline timeout, Last interval (same three rows for every protocol) */
+  const s2=card(3,"Sampling","sdIntervalSec", "interval", "About sampling", d=>ABOUT.interval(d));
+  const si=d.sampling_info||{};
+  const mqttSaved=savedTransport(d)==="mqtt";
+  const grid3=el("div","sd-smp"); grid3.id="sdSampling";
+  const row3=(label, control, note, id)=>{
+    const r=el("div","sd-smp-row"); const l=el("span","sd-smp-l",label); r.appendChild(l);
+    const c=el("span","sd-smp-c"); c.appendChild(control);
+    if(note){ const n=el("span","sd-smp-n",note); if(id) n.id=id; c.appendChild(n); }
+    r.appendChild(c); grid3.appendChild(r); return r;
+  };
+  const iv=el("input"); iv.id="sdInterval"; iv.type="number"; iv.min=d.sampling.min_s; iv.max=d.sampling.max_s; iv.step=1; iv.inputMode="numeric";
   iv.setAttribute("aria-label","Sampling interval in seconds");
+  let ivNote="";
+  if(mqttSaved){
+    iv.value=si.interval_s!=null?String(si.interval_s):String(d.sampling.default_s);
+    iv.readOnly=true; iv.disabled=true; iv.classList.add("sd-ro");
+    ivNote=si.interval_source==="node"?"(from node)":"(driver default)";
+  }else iv.value=DRAFT.interval;
   const SW_SVG='<svg class="sd-sw-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2.5"></path><path d="M9 2h6"></path><path d="M12 2v3"></path></svg>';
   const ivRow=el("div","sd-iv-row");
   const sw=el("span","sd-sw"); sw.title="Sampling interval"; sw.innerHTML=SW_SVG;
@@ -837,9 +884,32 @@ function buildSections(p, d){
   paintEst(DRAFT.interval);
   iv.addEventListener("input", ()=>{ DRAFT.interval=iv.value; paintEst(iv.value); markDirty(); });
   iv.addEventListener("keydown", (ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
-  ivRow.append(sw, iv, unitS, est);
-  const ivF=el("div","sd-f"); ivF.appendChild(ivRow);
-  s2.appendChild(ivF);
+  ivRow.append(sw, iv, unitS);
+  if(ivNote){ const n=el("span","sd-smp-n",ivNote); n.id="sdIntervalNote"; ivRow.appendChild(n); }
+  ivRow.appendChild(est);
+  row3("Sampling interval (s)", ivRow);
+
+  const to=el("input"); to.id="sdTimeout"; to.type="number"; to.min=5; to.max=86400; to.step=1; to.inputMode="numeric";
+  to.setAttribute("aria-label","Offline timeout in seconds");
+  const toRow=el("div","sd-iv-row");
+  let toNote="";
+  if(mqttSaved){
+    to.value=DRAFT.timeout!=null?DRAFT.timeout:String(si.timeout_s!=null?si.timeout_s:"");
+    to.addEventListener("input",()=>{ DRAFT.timeout=to.value; markDirty(); });
+    to.addEventListener("keydown",(ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
+  }else{
+    to.value=si.timeout_s!=null?String(si.timeout_s):String(3*(d.sampling.interval_s||60));
+    to.readOnly=true; to.disabled=true; to.classList.add("sd-ro");
+    toNote="(3 × interval)";
+  }
+  toRow.append(to, el("span","sd-iv-u","s"));
+  if(toNote) toRow.appendChild(el("span","sd-smp-n",toNote));
+  row3("Offline timeout (s)", toRow);
+
+  const li=el("span","sd-smp-v"); li.id="sdLastInterval";
+  li.textContent=si.last_interval_s!=null?(Number(si.last_interval_s).toFixed(1)+" s"):"—";
+  row3("Last interval", li);
+  s2.appendChild(grid3);
   p.appendChild(s2);
 
   /* 4. Readings */

@@ -1,4 +1,4 @@
-//// meta {"title": "DHT11 - WiFi (HTTP) reading from another board", "source": "custom", "sensors": ["dht11"], "note": "DHT11 over WiFi: reads temperature and humidity from an HTTP JSON endpoint (for example another board's /api/current) with curl. Local GPIO mode is not implemented."}
+//// meta {"title": "DHT11 - MQTT (published by the node that reads the DHT11)", "source": "custom", "sensors": ["dht11"], "note": "DHT11 over MQTT: readings are published by the remote node and received by the RoomIoT MQTT subscriber, so sensord does not poll this plugin. Local GPIO mode is not implemented."}
 //// startup
 #include <unistd.h>
 #include <fcntl.h>
@@ -18,7 +18,9 @@ static int key_ok(const char *s) {
 }
 
 int startup(void) {
-    const char *tr = cfg_str("transport", "wifi");
+    const char *tr = cfg_str("transport", "mqtt");
+    if (!strcmp(tr, "mqtt"))
+        return ctx_error("MQTT readings are received by the RoomIoT MQTT subscriber");
     if (!strcmp(tr, "gpio"))
         return ctx_error("DHT11 local GPIO mode not wired / requires dht11 kernel IIO or GPIO driver");
     if (strcmp(tr, "wifi"))

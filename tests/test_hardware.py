@@ -82,7 +82,7 @@ class Hardware(unittest.TestCase):
         before = Path(D.PREFS).read_bytes()
         bad = [{"bus": v} for v in (-1, 32, 1.5, 1.0, True, "", "abc", "-1", "1.2", [], {})]
         bad += [{"addr": v} for v in ("", "38", "0x", "0xGG", "0x02", "0x78", "0xff", 56, True)]
-        bad += [{"unknown": "x"}, {"transport": "mqtt"}, "bad"]
+        bad += [{"unknown": "x"}, {"transport": "wifi"}, {"transport": "ble"}, "bad"]
         for hw in bad:
             h = Handler({"name": "Changed", "hardware": hw})
             with mock.patch.object(driverapi, "_apply_sensord") as apply:

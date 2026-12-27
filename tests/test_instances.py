@@ -171,13 +171,14 @@ class Instances(unittest.TestCase):
         self.assertIn("dht11", pool)
         self.assertEqual(pool["dht11"]["category"], "temp_hum")
         self.assertFalse(pool["dht11"]["auto_instance"])
-        self.assertEqual(pool["dht11"]["transport"], "wifi")
+        self.assertEqual(pool["dht11"]["transport"], "mqtt")
         self.assertEqual(pool["virtual"]["category"], "virtual")
         self.assertNotIn("dht11", self.ids())
         e, _ = D.create_instance({"driver_id": "dht11"})
         self.assertEqual(e["id"], "dht11")
         self.assertFalse(e["enabled"])
-        self.assertEqual(e["hardware"]["transport"], "wifi")
+        self.assertEqual(e["hardware"]["transport"], "mqtt")
+        self.assertEqual(e["hardware"]["topic"], "roomiot/sensors/dht11")
         self.assertEqual([p["signal"] for p in e["pins"]], ["VCC", "DATA", "GND"])
         e2, _ = D.create_instance({"driver_id": "dht11"})
         self.assertEqual(e2["id"], "dht11_2")
@@ -186,17 +187,20 @@ class Instances(unittest.TestCase):
 
     def test_protocol_switch(self):
         D.update_prefs("bh1750", {"enabled": False})
-        D.update_prefs("bh1750", {"hardware": {"transport": "wifi", "url": "http://sensor-host.example:8080/api/current"}})
+        D.update_prefs("bh1750", {"hardware": {"transport": "mqtt"}})
         hw = D.effective("bh1750")["hardware"]
-        self.assertEqual(hw["transport"], "wifi")
-        self.assertEqual(hw["url"], "http://sensor-host.example:8080/api/current")
+        self.assertEqual(hw["transport"], "mqtt")
+        self.assertEqual(hw["topic"], "roomiot/sensors/bh1750")
         self.assertNotIn("bus", hw)
         w = driverapi.hardware_view(D.effective("bh1750"))["warnings"]
-        self.assertTrue(any("natively supports: I2C" in x for x in w), w)
-        env = H.environment(hw)
-        self.assertEqual(env["SENSOR_CFG_TRANSPORT"], "wifi")
+        self.assertFalse(any("natively supports" in x for x in w), w)   # every driver supports MQTT
+        D.update_prefs("bh1750", {"hardware": {"topic": "roomiot/custom/bh1750"}})
+        self.assertEqual(D.effective("bh1750")["hardware"]["topic"], "roomiot/custom/bh1750")
+        for bad in ("a/+/b", "a/#", "/lead", "trail/", "a//b"):
+            with self.assertRaises(D.DriverError):
+                D.update_prefs("bh1750", {"hardware": {"topic": bad}})
         with self.assertRaises(D.DriverError):
-            D.update_prefs("bh1750", {"hardware": {"url": "ftp://bad"}})
+            D.update_prefs("bh1750", {"hardware": {"transport": "wifi"}})
         D.update_prefs("bh1750", {"hardware": {"transport": "i2c"}})
         hw = D.effective("bh1750")["hardware"]
         self.assertEqual(hw["transport"], "i2c")

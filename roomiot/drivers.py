@@ -297,6 +297,25 @@ def depends_of(m, hw):
     return list(d.get("depends_on") or [])
 
 
+TIMEOUT_MIN, TIMEOUT_MAX = 5, 86400
+
+
+def default_timeout(interval_s):
+    """Offline timeout default for MQTT instances: max(180 s, 3 x interval)."""
+    return max(180, 3 * int(interval_s or 60))
+
+
+def _sampling_view(s, iv, pr, hw):
+    out = {"interval_s": iv, "min_s": int(s["min_s"]), "max_s": int(s["max_s"]), "default_s": int(s["default_s"])}
+    t = (pr.get("sampling") or {}).get("timeout_s")
+    if not isinstance(t, int) or isinstance(t, bool) or not TIMEOUT_MIN <= t <= TIMEOUT_MAX:
+        t = None
+    out["timeout_default_s"] = default_timeout(iv)
+    out["timeout_s"] = t if t is not None else out["timeout_default_s"]
+    out["timeout_custom"] = t is not None
+    return out
+
+
 def effective(sid, ms=None, prefs=None):
     """Manifest + preferences → the config sensord, sensorpipe and the API use (None if no driver)."""
     ms = ms if ms is not None else manifests()[0]
@@ -322,10 +341,12 @@ def effective(sid, ms=None, prefs=None):
     items = derived_items_of(sid, pr, src, m, raw)
     der = items_as_derived(items, m) if isinstance(pr.get("derived_items"), list) else derived_list(sid, src, m, raw)
     hw_eff = hardware.effective(m, pr)
+    if hw_eff.get("transport") == "mqtt" and not hw_eff.get("topic"):
+        hw_eff["topic"] = "roomiot/sensors/%s" % sid          # per-instance default topic
     return {"id": sid, "hardware": hw_eff, "pins": hardware.effective_pins(m, pr), "derived_items": items, "derived_items_custom": isinstance(pr.get("derived_items"), list), "name": pr.get("name") or m["default_name"], "model": m["model"], "vendor": m.get("vendor", ""),
             "category": m["category"], "color": pr["color"] if isinstance(pr.get("color"), str) and COLOR_RE.match(pr["color"]) else (m.get("color") or "#5b6b7a"),
             "driver_id": did,
-            "sampling": {"interval_s": iv, "min_s": int(s["min_s"]), "max_s": int(s["max_s"]), "default_s": int(s["default_s"])},
+            "sampling": _sampling_view(s, iv, pr, hw_eff),
             "enabled": bool(pr.get("enabled", True)), "description": pr["description"] if isinstance(pr.get("description"), str) else (m.get("description") or ""), "order": int(pr["order"]) if isinstance(pr.get("order"), int) and not isinstance(pr.get("order"), bool) else None, "readings": raw, "derived": der,
             "derived_py": src, "derived_py_default": default_py, "derived_sig": derivepy.SIG,
             "derived_source": "prefs" if custom else "manifest_default", "derived_error": derr,
@@ -413,13 +434,28 @@ def update_prefs(sid, patch):
                 cur["description"] = ds.strip()
         if "sampling" in patch:
             s = patch["sampling"]
-            iv = s.get("interval_s") if isinstance(s, dict) else None
-            lo, hi = m["sampling"]["min_s"], m["sampling"]["max_s"]
-            if isinstance(iv, float) and iv.is_integer():
-                iv = int(iv)
-            if not isinstance(iv, int) or isinstance(iv, bool) or not lo <= iv <= hi:
-                raise DriverError("sampling interval must be a whole number of seconds in %d-%d (manifest limits)" % (lo, hi), "interval_s")
-            cur["sampling"] = {"interval_s": iv}
+            if not isinstance(s, dict) or not set(s) <= {"interval_s", "timeout_s"} or not s:
+                raise DriverError("sampling must be an object with interval_s and/or timeout_s", "sampling")
+            cs = dict(cur.get("sampling") or {}) if isinstance(cur.get("sampling"), dict) else {}
+            if "interval_s" in s:
+                iv = s.get("interval_s")
+                lo, hi = m["sampling"]["min_s"], m["sampling"]["max_s"]
+                if isinstance(iv, float) and iv.is_integer():
+                    iv = int(iv)
+                if not isinstance(iv, int) or isinstance(iv, bool) or not lo <= iv <= hi:
+                    raise DriverError("sampling interval must be a whole number of seconds in %d-%d (manifest limits)" % (lo, hi), "interval_s")
+                cs["interval_s"] = iv
+            if "timeout_s" in s:
+                t = s.get("timeout_s")
+                if isinstance(t, float) and t.is_integer():
+                    t = int(t)
+                if t is None:
+                    cs.pop("timeout_s", None)
+                elif not isinstance(t, int) or isinstance(t, bool) or not TIMEOUT_MIN <= t <= TIMEOUT_MAX:
+                    raise DriverError("offline timeout must be a whole number of seconds in %d-%d" % (TIMEOUT_MIN, TIMEOUT_MAX), "timeout_s")
+                else:
+                    cs["timeout_s"] = t
+            cur["sampling"] = cs
         if "hardware" in patch:
             hw_patch = patch["hardware"]
             if isinstance(hw_patch, dict) and "pins" in hw_patch:

@@ -23,9 +23,10 @@ w.fetch=async(url,opt={})=>{
     else {
       inst=JSON.parse(JSON.stringify(data.drivers[0]));
       Object.assign(inst,{driver_id:b.driver_id, model:b.driver_id.toUpperCase(), pins:[], pins_defaults:[],
-        hardware:{transport:"wifi",url:"http://sensor-host.example:8080/api/latest",temp_key:"temp",hum_key:"hum",timeout_s:5},
-        hardware_defaults:{transport:"wifi",url:"http://sensor-host.example:8080/api/latest",temp_key:"temp",hum_key:"hum",timeout_s:5},
-        supported_transports:["wifi","gpio"], driver_transport:"wifi", warnings:[]});
+        hardware:{transport:"mqtt",topic:"roomiot/sensors/dht11"},
+        hardware_defaults:{transport:"mqtt",topic:"roomiot/sensors/dht11"},
+        supported_transports:["mqtt","gpio"], driver_transport:"mqtt", warnings:[],
+        sampling_info:{transport:"mqtt",mqtt:true,interval_s:60,interval_source:"driver_default",interval_editable:false,timeout_s:180,timeout_editable:true,last_interval_s:null}});
     }
     let id=b.id;
     if(!id){
@@ -73,16 +74,20 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   clickCat("temperature");
   const dht=d.querySelector('.sd-drv-card[data-driver="dht11"]');
   assert.ok(dht.textContent.includes("DHT11"));
-  assert.ok(dht.querySelector(".sd-drv-badge").textContent.includes("WiFi"), "default protocol badge");
+  assert.ok(dht.querySelector(".sd-drv-badge").textContent.includes("MQTT"), "default protocol badge");
   dht.click(); await wait(300);
   assert.deepStrictEqual(posts, [{driver_id:"dht11"}], "creates with driver only, no id/name/color");
   assert.ok($("#sdAddModal").hidden, "catalog closed");
   assert.strictEqual($("#sdPanel").dataset.id, "dht11", "new instance selected");
   assert.ok($("#sdPowerBtn") && !$("#sdPowerBtn").classList.contains("is-on"), "starts off");
-  assert.strictEqual($("#sdHwProtocol").value, "wifi");
-  assert.ok($("#sdHw-url"), "wifi endpoint field");
-  assert.strictEqual($("#sdPins"), null, "no wiring table for wifi");
-  assert.ok(!$("#sdHw-url").disabled, "communication editable while off");
+  assert.strictEqual($("#sdHwProtocol").value, "mqtt");
+  assert.ok($("#sdHw-topic"), "mqtt topic field");
+  assert.strictEqual($("#sdHw-url"), null, "no endpoint URL field");
+  assert.ok($("#sdMqttPayload").textContent.includes("Payload:"), "expected payload preview");
+  assert.ok($("#sdTimeout") && !$("#sdTimeout").readOnly, "mqtt timeout editable");
+  assert.ok($("#sdInterval").readOnly, "mqtt interval read-only");
+  assert.strictEqual($("#sdPins"), null, "no wiring table for mqtt");
+  assert.ok(!$("#sdHw-topic").disabled, "communication editable while off");
 
   // second click on an existing driver gets the next id from the mock (bh1750 -> bh1750_2)
   $("#sdAddBtn").click(); await wait(200);

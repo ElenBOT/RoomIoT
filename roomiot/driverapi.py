@@ -54,6 +54,18 @@ def connection_status(eff, base, live, runtime, sensord_running):
         st.update(status="disconnected", reason=reason, sensor_error=str(message)[:300])
         return st
 
+    if (eff.get("hardware") or {}).get("transport") == "mqtt":
+        # MQTT instances are written by roomiot/mqttsub.py (event driven + offline timeout watcher)
+        live = live or {}
+        if not live:
+            return disconnected("No MQTT message received yet", "no_reading")
+        if live.get("status") in ("error", "disconnected") or live.get("error"):
+            return disconnected(live.get("error") or "Sensor reported an error", "mqtt_timeout")
+        if live.get("status") == "ready":
+            st.update(status="working", reason="fresh")
+            st.pop("sensor_error", None)
+            return st
+        return disconnected("No reading received from the sensor")
     if sensord_running is False:
         return disconnected("sensord is not running", "service_unreachable")
     rt = runtime or {}
@@ -86,6 +98,55 @@ def connection_status(eff, base, live, runtime, sensord_running):
         else:
             st["sensor_error"] = "No reading received from the sensor"
     return st
+
+
+def last_interval_from_history(eff):
+    """Seconds between the last two stored samples of this sensor's first raw reading (1 decimal), or None."""
+    import sqlite3
+    p = _pipe()
+    path = p.history_path if p is not None else None
+    if not path or not os.path.exists(path) or not eff.get("readings"):
+        return None
+    ref = "%s.%s" % (eff["id"], eff["readings"][0]["key"])
+    try:
+        with sqlite3.connect(path, timeout=5) as db:
+            rows = db.execute("SELECT ts FROM readings WHERE ref = ? ORDER BY ts DESC LIMIT 2", (ref,)).fetchall()
+    except sqlite3.Error:
+        return None
+    if len(rows) < 2 or rows[0][0] <= rows[1][0]:
+        return None
+    return round(float(rows[0][0] - rows[1][0]), 1)
+
+
+def sampling_view(eff, doc):
+    """Unified 3. Sampling info: interval (editable or reported by the node), offline timeout, last interval."""
+    import mqttsub
+    hw = eff.get("hardware") or {}
+    mqtt = hw.get("transport") == "mqtt"
+    smp = eff["sampling"]
+    li = None
+    if doc and isinstance(doc.get("last_interval_s"), (int, float)) and not isinstance(doc.get("last_interval_s"), bool):
+        li = doc.get("last_interval_s")
+    if li is None and mqtt:
+        li = mqttsub.last_interval(eff["id"])
+    if li is None:
+        li = last_interval_from_history(eff)
+    out = {"transport": hw.get("transport"), "mqtt": mqtt, "last_interval_s": li}
+    if mqtt:
+        meta = (doc or {}).get("meta") if (doc or {}).get("source") == "mqtt" else None
+        if not isinstance(meta, dict):
+            meta = mqttsub.info(eff["id"]).get("meta")
+        rep = meta.get("sampling_interval_s") if isinstance(meta, dict) else None
+        out.update(interval_s=rep if rep is not None else smp["default_s"],
+                   interval_source="node" if rep is not None else "driver_default",
+                   interval_editable=False, timeout_s=mqttsub.timeout_of(eff), timeout_editable=True,
+                   topic=mqttsub.topic_of(eff), meta=meta if isinstance(meta, dict) else None,
+                   broker_connected=mqttsub.info(eff["id"]).get("broker_connected"))
+    else:
+        iv = smp["interval_s"]
+        out.update(interval_s=iv, interval_source="setting", interval_editable=True,
+                   timeout_s=3 * int(iv), timeout_editable=False, timeout_rule="3 × interval")
+    return out
 
 
 def view(eff, runtime=None, sensord_running=None, now=None):
@@ -121,6 +182,7 @@ def view(eff, runtime=None, sensord_running=None, now=None):
                                 "derived", "derived_items", "derived_py", "derived_py_default", "derived_sig",
                                 "derived_source", "derived_error", "depends_on", "driver_id")}
     out.update(manifest=m, live=live, computed=computed, status=status, status_detail=st,
+               sampling_info=sampling_view(eff, doc),
                runtime=runtime, sensord_running=sensord_running,
                build={"current": b.get("current"), "log_tail": (b.get("log_tail") or [])[-12:]},
                plugin_c=m["driver"]["plugin_c"], plugin_exists=os.path.isfile(drivers.plugin_path(m)),

@@ -231,3 +231,19 @@ body[data-page="sensors"] .pe-main.pe-manager{margin:10px 0;padding:0 10px}
   .sd-cat-btn{width:auto;border-left:0;border-bottom:3px solid transparent}
   .sd-cat-btn.on{border-bottom-color:var(--accent)}
 }
+
+/* MQTT preview in 2. Communication and the unified 3. Sampling rows */
+.sd-mqtt-preview{margin:2px 0 10px}
+.sd-mqtt-line{margin:2px 0;font-size:12.5px;color:var(--muted);word-break:break-all}
+.sd-mqtt-line code{font-size:12.5px;color:inherit}
+.sd-smp{display:flex;flex-direction:column;gap:8px}
+.sd-smp-row{display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;gap:8px}
+.sd-smp-l{font-size:13px;color:var(--muted)}
+.sd-smp-c{display:flex;align-items:center;gap:6px;min-width:0}
+.sd-smp-c .sd-iv-row{width:auto}
+.sd-smp-n{font-size:12px;color:var(--muted);white-space:nowrap}
+.sd-smp-v{font-size:13px;font-variant-numeric:tabular-nums}
+.sd-smp input#sdTimeout{width:76px;border-radius:5px;padding:5px 6px;text-align:center;line-height:normal;-moz-appearance:textfield;appearance:textfield}
+.sd-smp input.sd-ro{opacity:.75;cursor:default}
+.sd-smp .sd-iv-est{margin-left:8px}
+@media(max-width:520px){.sd-smp-row{grid-template-columns:minmax(0,1fr);gap:2px}}

@@ -14,9 +14,9 @@ KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 MAX_CFG = 4095
 
 # Protocols an instance can select in "2. Communication". Wired ones show the Module pin wiring table.
-PROTOCOL_ORDER = ("i2c", "spi", "uart", "gpio", "wifi", "ble", "virtual")
+PROTOCOL_ORDER = ("i2c", "spi", "uart", "gpio", "mqtt", "virtual")
 PROTOCOL_LABELS = {"i2c": "I2C", "spi": "SPI", "uart": "UART", "gpio": "GPIO / 1-Wire",
-                   "wifi": "WiFi (HTTP)", "ble": "BLE", "virtual": "Virtual"}
+                   "mqtt": "MQTT", "virtual": "Virtual"}
 WIRED = ("i2c", "spi", "uart", "gpio")
 GENERIC = {
     "i2c": {"defaults": {"bus": 0, "addr": "0x38"}, "fields": {
@@ -31,14 +31,10 @@ GENERIC = {
         "baud": {"label": "Baud rate", "type": "integer", "min": 300, "max": 4000000}}},
     "gpio": {"defaults": {"pin": ""}, "fields": {
         "pin": {"label": "GPIO / 1-Wire pin", "type": "string", "max_length": 24, "pattern": "[A-Za-z0-9_.-]+", "optional": True, "help": "SoC GPIO such as PA6, or a pin number"}}},
-    "wifi": {"defaults": {"url": "", "temp_key": "temp", "hum_key": "hum", "timeout_s": 5}, "fields": {
-        "url": {"label": "Endpoint URL", "type": "string", "max_length": 300, "help": "must start with http:// or https://, for example http://host:8080/api/latest"},
-        "temp_key": {"label": "Temp key", "type": "string", "max_length": 40, "pattern": "[A-Za-z0-9_.-]+", "optional": True, "help": "JSON key of the temperature (default temp)"},
-        "hum_key": {"label": "Hum key", "type": "string", "max_length": 40, "pattern": "[A-Za-z0-9_.-]+", "optional": True, "help": "JSON key of the humidity (default hum)"},
-        "timeout_s": {"label": "Timeout (s)", "type": "integer", "min": 1, "max": 60}}},
-    "ble": {"defaults": {"address": "", "uuid": ""}, "fields": {
-        "address": {"label": "Device MAC / Address", "type": "string", "max_length": 40, "optional": True, "help": "for example AA:BB:CC:DD:EE:FF"},
-        "uuid": {"label": "Service / Char UUID", "type": "string", "max_length": 64, "optional": True}}},
+    # MQTT: remote nodes publish to the local broker; the subscriber maps readings by the driver's keys.
+    "mqtt": {"defaults": {"topic": ""}, "fields": {
+        "topic": {"label": "Topic", "type": "string", "max_length": 200, "pattern": "[^#+\\s]+(/[^#+\\s]+)*",
+                  "optional": True, "help": "default roomiot/sensors/<sensor_id>"}}},
     "virtual": {"defaults": {"mode": "sine", "base": "25.0", "amplitude": "5.0", "period_s": 300}, "fields": {
         "mode": {"label": "Mode", "type": "string", "pattern": "sine|random|fixed", "help": "sine, random or fixed"},
         "base": {"label": "Base value", "type": "string", "pattern": "-?[0-9]+(\\.[0-9]+)?"},
@@ -78,6 +74,8 @@ def supported_transports(m):
         for t in st:
             if isinstance(t, str) and t in PROTOCOL_ORDER and t not in out:
                 out.append(t)
+    if "mqtt" not in out:
+        out.append("mqtt")          # the MQTT subscriber accepts any driver's readings keys
     return out
 
 
@@ -198,6 +196,8 @@ def validate_value(v, k, f, Error, transport):
         raise Error("%s has an invalid format%s" % (label, (": " + f["help"]) if f.get("help") else ""), field)
     if transport == "wifi" and k == "url":
         check_url(v, label, Error, field)
+    if transport == "mqtt" and k == "topic" and v and (v.startswith("/") or v.endswith("/") or "//" in v):
+        raise Error("%s must not start or end with '/' or contain '//'" % label, field)
     return v
 
 

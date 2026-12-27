@@ -348,6 +348,8 @@ def write_conf(defs):
         c = d.get("c")
         if not c or d.get("kind") != "sensor":
             continue
+        if (d.get("hardware") or {}).get("transport") == "mqtt":
+            continue          # MQTT instances are fed by roomiot/mqttsub.py, not by a polling plugin
         exe = os.path.join(paths(d.get("driver_id") or d["id"])["current"], "plugin")   # one build per driver, shared by its instances
         if not os.path.exists(exe):
             continue
