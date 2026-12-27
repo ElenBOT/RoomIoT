@@ -62,10 +62,9 @@ class Mqtt(unittest.TestCase):
 
     def test_meta_data_interval_and_history(self):
         mqttsub.check_timeouts()
-        self.assertEqual(ctx("dht11")["status"], "error")
-        self.assertIn("yet", ctx("dht11")["error"])
+        self.assertEqual(ctx("dht11")["status"], "waiting")      # enabled, no packet yet: Waiting, not Disconnected
         v = driverapi.view(D.effective("dht11"))
-        self.assertEqual(v["status"], "disconnected")
+        self.assertEqual(v["status"], "waiting")
         meta = {"schema_version": 1, "sensor_id": "dht11", "driver_id": "dht11", "model": "DHT11",
                 "name": "DHT11 (node)", "transport": "mqtt", "sampling_interval_s": 60, "readings": ["temp", "hum"],
                 "node": "sensor-host.example"}
@@ -120,6 +119,29 @@ class Mqtt(unittest.TestCase):
             self.assertNotIn("roomiot/test/gb61", mqttsub._status["subs"])
         finally:
             D.update_prefs("dht11", {"enabled": True})
+
+    def test_waiting_then_timeout_and_reenable(self):
+        t0 = mqttsub._state["dht11"]["enabled_since"]
+        mqttsub.check_timeouts(t0 + 10)
+        self.assertEqual(driverapi.view(D.effective("dht11"))["status"], "waiting")
+        mqttsub.check_timeouts(t0 + 31)
+        self.assertEqual(ctx("dht11")["status"], "error")
+        self.assertEqual(driverapi.view(D.effective("dht11"))["status"], "disconnected")
+        mqttsub.on_message("roomiot/test/gb61", b'{"temp": 21.7, "hum": 47}', now=t0 + 40)
+        self.assertEqual(driverapi.view(D.effective("dht11"))["status"], "working")
+        # turned off and on again: the old reading must not count as Working
+        D.update_prefs("dht11", {"enabled": False})
+        mqttsub.reload_config()
+        self.assertEqual(driverapi.view(D.effective("dht11"))["status"], "disabled")
+        D.update_prefs("dht11", {"enabled": True})
+        mqttsub.reload_config()
+        self.assertEqual(ctx("dht11")["status"], "waiting")
+        self.assertEqual(driverapi.view(D.effective("dht11"))["status"], "waiting")
+        t1 = mqttsub._state["dht11"]["enabled_since"]
+        mqttsub.on_message("roomiot/test/gb61", b'{"temp": 21.0, "hum": 40, "ts": %r}' % (t1 - 100))
+        self.assertEqual(driverapi.view(D.effective("dht11"))["status"], "waiting")   # stamped before enable
+        mqttsub.on_message("roomiot/test/gb61", b'{"temp": 21.8, "hum": 47}')
+        self.assertEqual(driverapi.view(D.effective("dht11"))["status"], "working")
 
     def test_wired_sampling_info(self):
         si = driverapi.view(D.effective("aht20"))["sampling_info"]

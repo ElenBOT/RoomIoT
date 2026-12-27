@@ -15,7 +15,7 @@ const T={
     hmAddPh:"name, e.g. 2F temp", hmAdded:"Added “{n}” (no hardware yet — it shows demo data). Press Save.",
     hmShow:"Show", hmUp:"Move up", hmDown:"Move down", hmRemove:"Remove", hmFixed:"always first", hmNoPage:"no page yet",
     hmNamePh:"(default name)", hmOpen:"Open", hmDrag:"Drag to reorder",
-    st_working:"working", st_starting:"starting", st_disconnected:"disconnected", st_simulated:"simulated", st_not_wired:"not wired", st_planned:"planned", st_unknown:"checking…",
+    st_working:"working", st_starting:"starting", st_waiting:"waiting", st_disconnected:"disconnected", st_simulated:"simulated", st_not_wired:"not wired", st_planned:"planned", st_unknown:"checking…",
     rs_fresh:"last reading {a} ago", rs_stale:"last reading {a} ago (over 3 min)", rs_no_reading:"no reading yet", rs_service_unreachable:"the sensor pipeline (sensord) is not running",
     rs_service_starting:"service is starting", rs_first_reading_pending:"service just started — waiting for the first reading", rs_demo_data:"demo data in this browser — no sensor connected",
     rs_dry_run:"wired (IR LED via S8050 on PA6); commands are only logged (dry-run)", rs_placeholder:"wired (SYN115 433 MHz transmitter on PA1); transmit not implemented yet",

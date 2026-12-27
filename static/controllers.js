@@ -93,7 +93,7 @@
         renderList(); renderPanel();
       };
       if (R) {
-        const row = el("div", "rl-row sd-li-row rl-drag"); row.dataset.reorderId = c.id; row.setAttribute("role", "listitem");
+        const row = el("div", "rl-row sd-li-row rl-drag st-" + c.status + (c.id === SEL ? " on" : "")); row.dataset.reorderId = c.id; row.setAttribute("role", "listitem");
         b.removeAttribute("role");
         const ids = () => LIST.map((x) => x.id);
         row.appendChild(R.makeGrip(c.name || c.default_name || c.id,

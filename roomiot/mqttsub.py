@@ -13,6 +13,8 @@ Remote nodes (an MCU, or another board such as op0-dht) publish to the local Mos
 For every enabled MQTT instance this module writes /run/sensor_ctx/<sensor_id>.json in the same
 schema sensord uses, so the existing pipe (derived readings, history.db, rollups) picks the sample
 up unchanged. sensord itself does not start a polling plugin for MQTT instances.
+After an instance is enabled (service start, or turned off and on again) it is Waiting until the
+first telemetry packet arrives; if none arrives within its offline timeout it becomes Disconnected.
 A watcher marks an instance Disconnected when no message arrived within its offline timeout
 (sampling.timeout_s, default max(180, 3 x interval)). Turned-off instances ignore messages.
 """
@@ -123,6 +125,28 @@ def _mark_disconnected(sid, st, reason):
     _write_ctx(doc)
 
 
+def _mark_waiting(sid, st):
+    """Enabled, but no telemetry packet since enabled_since: status "waiting" (never stale "ready")."""
+    old = _read_ctx(sid) or {}
+    since = st.get("enabled_since") or time.time()
+    ts = old.get("ts") or since
+    doc = _doc(sid, st, ts, "waiting", old.get("values") or {}, "", old.get("raw") or "")
+    doc["enabled_since"] = round(float(since), 3)
+    if old.get("status") == "waiting" and old.get("enabled_since") == doc["enabled_since"]             and old.get("meta") == doc.get("meta") and old.get("source") == "mqtt":
+        return
+    _write_ctx(doc)
+
+
+def _begin_waiting(sid, st, now):
+    """Instance became enabled: restart the waiting timer and drop pre-enable receive state."""
+    st["enabled_since"] = now
+    st["awaiting"] = True
+    st["last_rx"] = None
+    st["last_ts"] = None
+    st["bad"] = False
+    _mark_waiting(sid, st)
+
+
 # ------------------------------------------------------------------ messages
 def _num(v):
     if isinstance(v, bool) or not isinstance(v, (int, float)):
@@ -172,7 +196,9 @@ def on_message(topic, payload, now=None):
                 if cur and cur.get("source") == "mqtt":
                     cur["meta"] = st["meta"]
                     _write_ctx(cur)
-                elif not cur or st.get("last_ts") is None:
+                elif st.get("awaiting"):
+                    _mark_waiting(sid, st)
+                elif not cur:
                     _mark_disconnected(sid, st, "No MQTT message on %s yet" % st["topic"])
                 applied = sid
                 continue
@@ -192,6 +218,10 @@ def on_message(topic, payload, now=None):
                 continue
             ts = _num(j.get("ts"))
             ts = float(ts) if ts is not None and ts > 0 else now
+            since = st.get("enabled_since")
+            if st.get("awaiting") and since is not None and ts < since:
+                continue        # packet stamped before this enable: stale, keep waiting
+            st["awaiting"] = False
             prev = st.get("last_ts")
             if prev is not None and ts > prev:
                 st["last_interval_s"] = round(ts - prev, 1)
@@ -219,11 +249,16 @@ def reload_config():
             topic = topic_of(e)
             was_enabled = st.get("enabled")
             if st.get("topic") and st["topic"] != topic:
-                st.update(last_ts=None, last_interval_s=None, meta=None)
+                st.update(last_ts=None, last_interval_s=None, meta=None, topic_changed=True)
             st.update(topic=topic, enabled=bool(e["enabled"]), timeout_s=timeout_of(e),
                       keys=[r["key"] for r in e["readings"]], started=st.get("started") or time.time())
             if st["enabled"] and not was_enabled:
+                # service start (was_enabled None) or turned off -> on: wait for a fresh packet
                 st["enabled_at"] = time.time()
+                _begin_waiting(sid, st, st["enabled_at"])
+            elif st["enabled"] and st.get("topic_changed"):
+                _begin_waiting(sid, st, time.time())
+            st.pop("topic_changed", None)
         for sid in list(_state):
             if sid not in seen:
                 _state.pop(sid, None)
@@ -244,8 +279,17 @@ def check_timeouts(now=None):
         for sid, st in _state.items():
             if not st.get("enabled"):
                 continue
-            last = st.get("last_rx")
             tmo = st.get("timeout_s", 180)
+            if st.get("awaiting"):
+                since = st.get("enabled_since") or now
+                if now - since >= tmo:
+                    st["awaiting"] = False
+                    _mark_disconnected(sid, st, "No MQTT message on %s within %d s after enabling (timeout %d s)"
+                                       % (st["topic"], int(now - since), tmo))
+                else:
+                    _mark_waiting(sid, st)
+                continue
+            last = st.get("last_rx")
             if last is None:
                 _mark_disconnected(sid, st, "No MQTT message on %s yet" % st["topic"])
             elif now - last > tmo:
@@ -342,6 +386,10 @@ def start(log=None):
     if _thread and _thread.is_alive():
         return
     _stop.clear()
+    try:
+        reload_config()      # enabled MQTT instances go to "waiting" before the first API answer
+    except Exception as e:  # noqa: BLE001
+        _log("mqtt: initial config load failed: %r" % (e,))
     _thread = threading.Thread(target=_run, name="mqtt-subscriber", daemon=True)
     _thread.start()
 

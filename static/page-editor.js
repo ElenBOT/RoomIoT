@@ -2169,7 +2169,7 @@
       b.addEventListener("click", async () => { if (!state.isNew && p.id === PAGE_ID) return; if (!(await peConfirmLeave())) return; openPage(p.id, true); });
       if (R) {
         const row = document.createElement("div");
-        row.className = "rl-row pe-pli-row rl-drag"; row.dataset.reorderId = p.id; row.setAttribute("role", "listitem");
+        row.className = "rl-row pe-pli-row rl-drag" + (!state.isNew && p.id === PAGE_ID ? " on" : ""); row.dataset.reorderId = p.id; row.setAttribute("role", "listitem");
         b.removeAttribute("role");
         const ids = () => PAGE_LIST.map((x) => x.id);
         row.appendChild(R.makeGrip(p.title || p.id,

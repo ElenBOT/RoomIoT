@@ -22,7 +22,7 @@
   border:1px solid currentColor;display:inline-flex;align-items:center;gap:4px}
 .hm-badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .hm-badge.st-working{color:var(--good)}
-.hm-badge.st-starting{color:var(--warn)}
+.hm-badge.st-starting,.hm-badge.st-waiting{color:var(--warn)}
 .hm-badge.st-disconnected{color:var(--bad)}
 .hm-badge.st-simulated{color:var(--aqi)}
 .hm-badge.st-not_wired,.hm-badge.st-planned,.hm-badge.st-unknown{color:var(--muted)}
@@ -85,7 +85,7 @@
   border-left:3px solid transparent;min-width:0;background:transparent}
 .hm-li:first-child{border-top:0}
 a.hm-li:hover,a.hm-li:focus-visible{background:var(--bg);outline:none}
-.hm-li.st-working{border-left-color:var(--good)} .hm-li.st-starting{border-left-color:var(--warn)}
+.hm-li.st-working{border-left-color:var(--good)} .hm-li.st-starting,.hm-li.st-waiting{border-left-color:var(--warn)}
 .hm-li.st-disconnected{border-left-color:var(--bad)} .hm-li.st-simulated{border-left-color:var(--aqi)}
 .hm-li-a{display:flex;flex-direction:column;min-width:0;color:inherit;text-decoration:none}
 a.hm-li-a:hover .hm-li-model{text-decoration:underline}

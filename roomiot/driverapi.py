@@ -58,7 +58,13 @@ def connection_status(eff, base, live, runtime, sensord_running):
         # MQTT instances are written by roomiot/mqttsub.py (event driven + offline timeout watcher)
         live = live or {}
         if not live:
-            return disconnected("No MQTT message received yet", "no_reading")
+            st.update(status="waiting", reason="waiting_for_message")
+            st.pop("sensor_error", None)
+            return st
+        if live.get("status") == "waiting":
+            st.update(status="waiting", reason="waiting_for_message")
+            st.pop("sensor_error", None)
+            return st
         if live.get("status") in ("error", "disconnected") or live.get("error"):
             return disconnected(live.get("error") or "Sensor reported an error", "mqtt_timeout")
         if live.get("status") == "ready":

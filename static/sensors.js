@@ -9,7 +9,7 @@
 "use strict";
 const T={en:{sdTitle:"Manage sensors"}};
 const I=G.I18N; if(I){ for(const l of Object.keys(T)) Object.assign(I[l]||(I[l]={}), T[l]); }
-const STATUS={working:"Working", starting:"Starting", disconnected:"Disconnected", disabled:"Disabled"};
+const STATUS={working:"Working", starting:"Starting", waiting:"Waiting", disconnected:"Disconnected", disabled:"Disabled"};
 const doc=()=>G.document;
 const $=s=>doc().querySelector(s);
 function el(tag,cls,txt){ const e=doc().createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=String(txt); return e; }
@@ -104,7 +104,7 @@ function renderList(){
       SEL=d.id; DRAFT=null; EDIT=null; DIRTY=false; HW_SERVER_ERROR=null;
       try{ history.replaceState(null,"","sensors.html?id="+encodeURIComponent(d.id)); }catch(e){} renderList(); renderPanel(); };
     if(R){
-      const row=el("div","rl-row sd-li-row rl-drag"); row.dataset.reorderId=d.id; row.setAttribute("role","listitem");
+      const row=el("div","rl-row sd-li-row rl-drag st-"+st+(d.id===SEL?" on":"")); row.dataset.reorderId=d.id; row.setAttribute("role","listitem");
       b.removeAttribute("role");
       const ids=()=>DATA.drivers.map(x=>x.id);
       row.appendChild(R.makeGrip(d.name||d.model||d.id,

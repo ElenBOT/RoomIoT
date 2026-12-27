@@ -179,6 +179,8 @@ def sample_readings(eff, doc):
     status "error" stores nothing (its values may be stale)."""
     if eff is None or not doc:
         return {}
+    if doc.get("status") == "waiting":
+        return {}          # MQTT enabled, no fresh packet yet: nothing new to store
     sid = eff["id"]
     try:
         ts = int(float(doc.get("ts")))
