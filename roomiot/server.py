@@ -527,7 +527,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._send(405, json.dumps({"ok": False, "error": "GET or PUT"}))
             except Exception as e:  # noqa: BLE001
                 return self._send(500, json.dumps({"ok": False, "error": str(e)[:300]}))
-        if path0 == "/hub/drivers" or path0.startswith("/hub/drivers/"):      # t92u: manifest-driven sensors
+        if path0 == "/hub/drivers" or path0.startswith("/hub/drivers/") or path0 == "/hub/driver-pool":      # t92u: manifest-driven sensors
             import driverapi
             try:
                 return driverapi.handle(self, path0, self.command)

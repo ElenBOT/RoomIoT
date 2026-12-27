@@ -11,7 +11,8 @@
   "hardware": {
     "transport": "i2c",
     "bus": 0,
-    "addr": "0x52"
+    "addr": "0x52",
+    "comp_source": "aht21"
   },
   "hardware_schema": {
     "addr_fixed": false,
@@ -37,6 +38,13 @@
         "min": 3,
         "max": 119,
         "help": "7-bit hexadecimal address, e.g. 0x38"
+      },
+      "comp_source": {
+        "label": "Compensation source",
+        "type": "string",
+        "max_length": 39,
+        "pattern": "[A-Za-z_][A-Za-z0-9_]*",
+        "help": "Sensor ID whose temperature and humidity compensate this ENS160 (default aht21)"
       }
     }
   },
@@ -111,7 +119,8 @@
     "reads_pool": [
       "/run/sensor_ctx/aht21.json"
     ],
-    "runs_in": "sensord"
+    "runs_in": "sensord",
+    "comp_source_key": "comp_source"
   },
   "readings": [
     {

@@ -183,3 +183,20 @@ body[data-page="sensors"] .pe-main.pe-manager{margin:10px 0;padding:0 10px}
 #sdHw input:disabled{opacity:.6;cursor:not-allowed}
 #sdHw button:disabled{opacity:.5;cursor:not-allowed}
 .sd-status-reason{margin-left:6px;color:#dc2626;overflow-wrap:anywhere}
+
+/* Add sensor + instance color */
+.sd-side .pe-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sd-add-btn{border-radius:0}
+.sd-add-box{width:min(460px,100%);display:flex;flex-direction:column;gap:10px;border-radius:0}
+.sd-add-form{display:flex;flex-direction:column;gap:8px}
+.sd-add-form .sd-f{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:4px 8px}
+.sd-add-form .sd-help{grid-column:2}
+.sd-add-form input[type=text],.sd-add-form select{padding:6px 8px;border:1px solid var(--border,#cbd5e1);border-radius:0;background:var(--panel);color:var(--ink);font-size:0.86rem;min-width:0}
+.sd-add-form input[type=color]{width:42px;height:28px;padding:0;border:1px solid var(--border,#cbd5e1);border-radius:0;background:var(--panel)}
+.sd-add-info,.sd-add-hint{margin:0;font-size:0.8rem;color:var(--muted,#64748b)}
+.sd-add-hint.bad,.sd-add-form input.bad{color:#b91c1c}
+.sd-add-form input.bad{border-color:#b91c1c}
+.sd-color-row{display:flex;align-items:center;gap:12px;margin-top:8px}
+.sd-color-f{display:inline-flex;align-items:center;gap:6px;font-size:0.86rem}
+.sd-color-f input[type=color]{width:36px;height:26px;padding:0;border:1px solid var(--border,#cbd5e1);border-radius:0;background:var(--panel)}
+.sd-driver-id{font-size:0.8rem;color:var(--muted,#64748b)}

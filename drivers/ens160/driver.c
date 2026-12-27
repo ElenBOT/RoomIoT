@@ -3,13 +3,26 @@
 static int bus = 0;
 static int addr = 0x52;
 /* t92u: the pool dir comes from sensord (SENSOR_CTX_DIR, /run/sensor_ctx under room-iot.service) */
-#define AHT_FILE "aht21.json"
+/* compensation source: instance id from SENSOR_CFG_COMP_SOURCE (default aht21) */
+static char aht_file[64] = "aht21.json";
+static int safe_sensor_id(const char *s) {
+    if (!s || !*s || strlen(s) > 39) return 0;
+    if (!((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z') || *s == '_')) return 0;
+    for (; *s; s++)
+        if (!((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') || *s == '_')) return 0;
+    return 1;
+}
 static int fd = -1;
 int startup(void) {
     bus = cfg_int("bus", 0);
     addr = cfg_int("addr", 0x52);
     if (bus < 0 || bus > 31) return ctx_error("invalid I2C bus (expected 0-31)");
     if (addr < 0x03 || addr > 0x77) return ctx_error("invalid I2C address (expected 0x03-0x77)");
+    {
+        const char *src = cfg_str("comp_source", "aht21");
+        if (!safe_sensor_id(src)) return ctx_error("invalid compensation source '%s'", src ? src : "");
+        snprintf(aht_file, sizeof aht_file, "%s.json", src);
+    }
     fd = i2c_open(bus, addr);
     if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", bus);
     uint8_t reg = 0x00, id[2];
@@ -45,7 +58,7 @@ static void feed_compensation(void) {
     double t, rh, ts, seq;
     char path[512];
     const char *dir = getenv("SENSOR_CTX_DIR");
-    snprintf(path, sizeof path, "%s/%s", (dir && *dir) ? dir : "/dev/shm/sensor_ctx", AHT_FILE);
+    snprintf(path, sizeof path, "%s/%s", (dir && *dir) ? dir : "/dev/shm/sensor_ctx", aht_file);
     double fresh_s = period_s() / 2.0;           /* older than this = a previous cycle */
     int waited = 0, have = 0;
     for (;;) {

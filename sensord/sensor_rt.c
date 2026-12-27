@@ -65,6 +65,19 @@ int cfg_int(const char *key, int def) {
     return (int)n;
 }
 
+double cfg_double(const char *key, double def) {
+    const char *v = cfg_str(key, NULL);
+    if (!v) return def;
+    char *e;
+    errno = 0;
+    double n = strtod(v, &e);
+    if (e == v || *e || errno == ERANGE || n != n) {
+        log_msg("invalid number configuration for %s", key);
+        return def;
+    }
+    return n;
+}
+
 /* ---------------- results ---------------- */
 void ctx_set(const char *key, double v) { if (ctx_put(&D, key, v) != 0) log_msg("ctx_set: bad key '%s' (a-z0-9_, max 24) or too many values", key); }
 void ctx_set_raw(const char *fmt, ...) { va_list a; va_start(a, fmt); vsnprintf(D.raw, sizeof D.raw, fmt, a); va_end(a); }

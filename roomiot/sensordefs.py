@@ -427,8 +427,8 @@ def _driver_defs(warns):
         ms, w = drivers.manifests()
         warns.extend(w)
         prefs = drivers.load_prefs()
-        for sid in sorted(ms):
-            out.append(drivers.to_def(drivers.effective(sid, ms, prefs)))
+        for e in drivers.effective_all():
+            out.append(drivers.to_def(e))
     except Exception as e:  # noqa: BLE001
         warns.append("drivers/ unreadable: %s" % e)
     return out

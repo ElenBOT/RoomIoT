@@ -28,7 +28,7 @@ class T(unittest.TestCase):
 
     def test_manifests(self):
         ms, warns = D.manifests()
-        self.assertEqual(sorted(ms), ["aht20", "aht21", "bh1750", "ens160"])
+        self.assertEqual(sorted(ms), ["aht20", "aht21", "bh1750", "ens160", "virtual"])
         self.assertEqual(warns, [])
         self.assertEqual(ms["aht20"]["bus"], "/dev/i2c-1")
         self.assertEqual(ms["aht20"]["address"], "0x38")

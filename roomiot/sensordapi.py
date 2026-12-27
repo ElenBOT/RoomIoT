@@ -212,10 +212,29 @@ def _seed_prefs(log):
 def build_drivers(log):
     """Compile each driver's C plugin when it has no build yet or its source changed (startup / acquire / libs / align)."""
     built = []
+    import drivers as _drivers
+    todo = []
     for d in _defs():
         if d.get("source") != "driver":
             continue
-        c = d.get("c")
+        todo.append((d.get("driver_id") or d["id"], d.get("c")))
+    # every pool driver gets a build, even one without instances yet (e.g. virtual)
+    seen, uniq = set(), []
+    for k, c in todo:
+        if k not in seen:
+            seen.add(k)
+            uniq.append((k, c))
+    todo = uniq
+    have = set(x[0] for x in todo)
+    for did, m in sorted(_drivers.manifests()[0].items()):
+        if did in have:
+            continue
+        try:
+            todo.append((did, _drivers.c_part({"manifest": m, "enabled": False})))
+        except OSError:
+            todo.append((did, None))
+    for key, c in todo:
+        d = {"id": key}
         if not c:
             log("sensord: %s has no readable C plugin (drivers/%s/manifest.json → driver.plugin_c)" % (d["id"], d["id"]))
             continue

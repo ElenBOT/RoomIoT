@@ -200,13 +200,13 @@ def warnings(eff, all_eff):
     # Also warn while editing a disabled sensor, before it is turned back on.
     for o in all_eff:
         oh = o.get("hardware") or {}
-        if o["id"] != eff["id"] and o.get("enabled", True) and oh.get("transport") == "i2c" and oh.get("bus") == bus:
+        if o["id"] != eff["id"] and oh.get("transport") == "i2c" and oh.get("bus") == bus:
             try:
                 same = int(str(oh.get("addr")), 16) == n
             except ValueError:
                 same = False
             if same:
-                out.append("Conflict: %s (%s) also uses /dev/i2c-%s at %s. Both sensors may return incorrect readings or fail; use a different bus or address." % (o["name"], o["id"], bus, addr))
+                out.append("Same I2C bus and address as %s; avoid polling the same physical chip with two instances or check for an I2C address conflict." % o["id"])
     return out
 
 

@@ -113,14 +113,15 @@ def view(eff, runtime=None, sensord_running=None, now=None):
                 "raw": doc.get("raw"), "pool_file": os.path.join(SB.ctx_dir(), sid + ".json")}
     st = connection_status(eff, hubinfo.sensor_status(sid, now), live, runtime, sensord_running)
     status = st.get("status")
-    b = SB.build_status(sid)
+    b = SB.build_status(eff.get("driver_id") or sid)
     out = {k: eff[k] for k in ("id", "name", "model", "vendor", "category", "color", "sampling", "enabled", "description", "order", "readings",
                                 "derived", "derived_items", "derived_py", "derived_py_default", "derived_sig",
-                                "derived_source", "derived_error", "depends_on")}
+                                "derived_source", "derived_error", "depends_on", "driver_id")}
     out.update(manifest=m, live=live, computed=computed, status=status, status_detail=st,
                runtime=runtime, sensord_running=sensord_running,
                build={"current": b.get("current"), "log_tail": (b.get("log_tail") or [])[-12:]},
                plugin_c=m["driver"]["plugin_c"], plugin_exists=os.path.isfile(drivers.plugin_path(m)),
+               transport=(eff.get("hardware") or {}).get("transport"),
                prefs=eff["prefs"],
                api={"prefs": "/hub/drivers/%s/prefs" % sid, "preview": "/hub/drivers/%s/preview" % sid,
                     "readings": "/hub/sensors/%s/readings" % sid})
@@ -157,14 +158,37 @@ def _apply_sensord():
     return sensordapi.reload_sensord()
 
 
+def pool_payload():
+    pool, warns = drivers.driver_pool()
+    return {"ok": True, "pool": pool, "warnings": warns,
+            "instances": sorted(drivers.instance_drivers()),
+            "id_rule": "^[A-Za-z_][A-Za-z0-9_]*$ (max 39)"}
+
+
 def handle(h, path, m):
     """/hub/drivers… → True when handled."""
+    if path.rstrip("/") == "/hub/driver-pool":
+        if m in ("GET", "HEAD"):
+            return h._j(200, pool_payload())
+        return h._j(405, {"ok": False, "error": "GET"})
     parts = [p for p in path.split("/") if p][2:]      # after /hub/drivers
     try:
         if not parts:
             if m in ("GET", "HEAD"):
                 return h._j(200, payload())
-            return h._j(405, {"ok": False, "error": "GET"})
+            if m == "POST":
+                # create a sensor instance from a pool driver: {driver_id, id, name?, color?}; starts powered off
+                body = h._body(16 * 1024)
+                eff, restored = drivers.create_instance(body)
+                try:
+                    import sensordapi
+                    sensordapi.build_drivers(lambda *_: None)
+                except Exception:  # noqa: BLE001
+                    pass
+                r = _apply_sensord()
+                j = payload(eff["id"])
+                return h._j(201, dict(j, ok=True, created=eff["id"], restored=bool(restored), driver=j["drivers"][0] if j["drivers"] else None, sensord=r))
+            return h._j(405, {"ok": False, "error": "GET or POST"})
         if parts == ["order"]:
             if m != "PUT":
                 return h._j(405, {"ok": False, "error": "PUT"})
@@ -173,8 +197,8 @@ def handle(h, path, m):
             drivers.set_order(order)
             return h._j(200, payload())
         sid = parts[0]
-        if not drivers.ID_RE.match(sid) or drivers.manifest(sid) is None:
-            return h._j(404, {"ok": False, "error": "no driver '%s' (drivers/%s/manifest.json)" % (sid, sid)})
+        if not drivers.INSTANCE_RE.match(sid) or drivers.effective(sid) is None:
+            return h._j(404, {"ok": False, "error": "no sensor '%s'" % sid})
         sub = parts[1] if len(parts) > 1 else None
         if len(parts) > 2:
             return h._j(404, {"ok": False, "error": "not found"})
@@ -184,7 +208,7 @@ def handle(h, path, m):
                 return h._j(200, dict(j, driver=j["drivers"][0]))
             return h._j(405, {"ok": False, "error": "GET"})
         if sub == "remove":
-            # t146u: recoverable removal - archive drivers/<id>/ into drivers/_removed/, keep history + prefs
+            # recoverable removal of the sensor instance only; drivers/<driver_id>/ stays in the Driver Pool
             if m != "POST":
                 return h._j(405, {"ok": False, "error": "POST"})
             archived = drivers.remove_driver(sid)
@@ -195,7 +219,7 @@ def handle(h, path, m):
             except Exception:  # noqa: BLE001
                 pass
             return h._j(200, {"ok": True, "removed": sid, "archived": archived, "sensord": r,
-                              "note": "readings history kept; restore by moving the archived folder back to drivers/%s/" % sid})
+                              "note": "readings history kept; the driver stays in the driver pool; adding the same Sensor ID again restores its settings"})
         if sub == "prefs":
             if m in ("GET", "HEAD"):
                 e = drivers.effective(sid)

@@ -99,10 +99,10 @@ class Hardware(unittest.TestCase):
             driverapi.handle(h, "/hub/drivers/aht20/prefs", "PUT")
             self.assertEqual(h.result[0], 200)
             apply.assert_called_once()
-            self.assertTrue(any("Conflict" in w and "aht21" in w for w in h.result[1]["warnings"]))
+            self.assertTrue(any("Same I2C bus and address as aht21" in w for w in h.result[1]["warnings"]))
         D.update_prefs("aht20", {"enabled": True})
         D.update_prefs("aht21", {"enabled": False})
-        self.assertFalse(any("Conflict" in w for w in driverapi.hardware_view(D.effective("aht20"))["warnings"]))
+        self.assertTrue(any("Same I2C bus and address as aht21" in w for w in driverapi.hardware_view(D.effective("aht20"))["warnings"]))  # disabled instances count too
         D.update_prefs("aht20", {"hardware": {"bus": 31, "addr": "0x39"}})
         w = driverapi.hardware_view(D.effective("aht20"))["warnings"]
         self.assertTrue(any("fixed address" in x for x in w))

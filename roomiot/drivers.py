@@ -30,7 +30,7 @@ ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 CATEGORIES = ("temp_hum", "light", "air_quality", "generic")
-PROTOCOLS = ("i2c", "spi", "uart", "1wire", "gpio", "analog", "kernel", "usb", "serial", "ble", "mqtt", "wifi")
+PROTOCOLS = ("virtual", "i2c", "spi", "uart", "1wire", "gpio", "analog", "kernel", "usb", "serial", "ble", "mqtt", "wifi")
 DRIVER_KINDS = ("c_plugin",)
 DEVICE_TYPE = {"temp_hum": "temp_hum", "light": "light", "air_quality": "air", "generic": "generic"}
 DEFAULT_PY = "def derive(raw):\n    return {}\n"
@@ -240,13 +240,72 @@ def seed_prefs(old_defs):
         return True
 
 
+INSTANCE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,38}$")   # sensord ids are at most 39 characters
+MAX_INSTANCES = 64
+
+
+def _driver_of(sid, pr, ms):
+    did = pr.get("driver_id") if isinstance(pr, dict) else None
+    if isinstance(did, str) and did:
+        return did
+    return sid                      # legacy entry: the sensor id is also the driver id
+
+
+def instance_drivers(ms=None, prefs=None):
+    """{sensor_id: driver_id} for every configured sensor instance.
+
+    drivers/<driver_id>/ is the Driver Pool. Instances live in data/sensor_prefs.json:
+      sensors[sensor_id].driver_id   which pool driver the instance uses (missing = sensor_id, legacy)
+      removed_instances              auto-instances the user removed (so they are not bootstrapped again)
+    A pool driver whose manifest does not say "auto_instance": false is bootstrapped as an instance with
+    the same id when it is not listed in sensors and not in removed_instances (legacy installations).
+    """
+    ms = ms if ms is not None else manifests()[0]
+    p = prefs if prefs is not None else load_prefs()
+    sensors = p.get("sensors") or {}
+    removed = set(x for x in (p.get("removed_instances") or []) if isinstance(x, str))
+    out = {}
+    for sid, pr in sensors.items():
+        if not isinstance(sid, str) or not INSTANCE_RE.match(sid):
+            continue
+        did = _driver_of(sid, pr if isinstance(pr, dict) else {}, ms)
+        if did in ms:
+            out[sid] = did
+    for did, m in ms.items():
+        if m.get("auto_instance", True) is False:
+            continue
+        if did in sensors or did in removed or did in out:
+            continue
+        out[did] = did
+    return out
+
+
+def driver_id_of(sid):
+    return instance_drivers().get(sid)
+
+
+def depends_of(m, hw):
+    """Pool dependencies of an instance. A driver may declare driver.comp_source_key: the hardware
+    field naming the instance whose pool file it reads (ENS160 compensation); it replaces depends_on."""
+    d = m.get("driver") or {}
+    key = d.get("comp_source_key")
+    if key:
+        src = (hw or {}).get(key)
+        if not isinstance(src, str) or not src:
+            src = (m.get("hardware") or {}).get(key) or (d.get("depends_on") or [None])[0]
+        return [src] if src else []
+    return list(d.get("depends_on") or [])
+
+
 def effective(sid, ms=None, prefs=None):
     """Manifest + preferences → the config sensord, sensorpipe and the API use (None if no driver)."""
     ms = ms if ms is not None else manifests()[0]
-    m = ms.get(sid)
+    prefs = prefs if prefs is not None else load_prefs()
+    did = instance_drivers(ms, prefs).get(sid)
+    m = ms.get(did) if did else None
     if m is None:
         return None
-    pr = ((prefs if prefs is not None else load_prefs()).get("sensors") or {}).get(sid) or {}
+    pr = (prefs.get("sensors") or {}).get(sid) or {}
     s = m["sampling"]
     iv = (pr.get("sampling") or {}).get("interval_s")
     if not isinstance(iv, int) or isinstance(iv, bool) or not s["min_s"] <= iv <= s["max_s"]:
@@ -262,20 +321,23 @@ def effective(sid, ms=None, prefs=None):
             src, derr, custom = default_py, "saved derive(raw) is invalid, the default is used: %s" % e, False
     items = derived_items_of(sid, pr, src, m, raw)
     der = items_as_derived(items, m) if isinstance(pr.get("derived_items"), list) else derived_list(sid, src, m, raw)
-    return {"id": sid, "hardware": hardware.effective(m, pr), "pins": hardware.effective_pins(m, pr), "derived_items": items, "derived_items_custom": isinstance(pr.get("derived_items"), list), "name": pr.get("name") or m["default_name"], "model": m["model"], "vendor": m.get("vendor", ""),
-            "category": m["category"], "color": m.get("color") or "#5b6b7a",
+    hw_eff = hardware.effective(m, pr)
+    return {"id": sid, "hardware": hw_eff, "pins": hardware.effective_pins(m, pr), "derived_items": items, "derived_items_custom": isinstance(pr.get("derived_items"), list), "name": pr.get("name") or m["default_name"], "model": m["model"], "vendor": m.get("vendor", ""),
+            "category": m["category"], "color": pr["color"] if isinstance(pr.get("color"), str) and COLOR_RE.match(pr["color"]) else (m.get("color") or "#5b6b7a"),
+            "driver_id": did,
             "sampling": {"interval_s": iv, "min_s": int(s["min_s"]), "max_s": int(s["max_s"]), "default_s": int(s["default_s"])},
             "enabled": bool(pr.get("enabled", True)), "description": pr["description"] if isinstance(pr.get("description"), str) else (m.get("description") or ""), "order": int(pr["order"]) if isinstance(pr.get("order"), int) and not isinstance(pr.get("order"), bool) else None, "readings": raw, "derived": der,
             "derived_py": src, "derived_py_default": default_py, "derived_sig": derivepy.SIG,
             "derived_source": "prefs" if custom else "manifest_default", "derived_error": derr,
-            "depends_on": list(m["driver"].get("depends_on") or []), "manifest": m,
+            "depends_on": depends_of(m, hw_eff), "manifest": m,
             "prefs": copy.deepcopy(pr)}
 
 
 def effective_all():
     ms, _ = manifests()
     p = load_prefs()
-    effs = [effective(sid, ms, p) for sid in sorted(ms)]
+    effs = [effective(sid, ms, p) for sid in sorted(instance_drivers(ms, p))]
+    effs = [e for e in effs if e is not None]
     effs.sort(key=lambda e: (e["order"] if e.get("order") is not None else 9999, e["id"]))
     return effs
 
@@ -284,7 +346,7 @@ def set_order(order_ids):
     """Persist sensor display order in data/sensor_prefs.json (t141u)."""
     if not isinstance(order_ids, list) or not all(isinstance(x, str) for x in order_ids):
         raise DriverError("order must be a list of sensor ids", "order")
-    ms, _ = manifests()
+    ms = instance_drivers()
     seen = set()
     clean = []
     for sid in order_ids:
@@ -308,17 +370,18 @@ def update_prefs(sid, patch):
     """Validate and store a partial preference update {name?, sampling?: {interval_s}, enabled?, derived_py?}.
     derived_py = null resets to the manifest default. Returns the new effective config."""
     ms = manifests()[0]
-    m = ms.get(sid)
+    did = instance_drivers(ms, load_prefs()).get(sid)
+    m = ms.get(did) if did else None
     if m is None:
-        raise DriverError("no driver '%s'" % sid, "id")
+        raise DriverError("no sensor '%s'" % sid, "id")
     if not isinstance(patch, dict):
         raise DriverError("body must be a JSON object")
-    bad = set(patch) - {"name", "description", "sampling", "enabled", "order", "derived_py", "derived", "derived_items", "hardware", "pins"}
+    bad = set(patch) - {"name", "description", "sampling", "enabled", "order", "derived_py", "derived", "derived_items", "hardware", "pins", "color"}
     if "derived" in patch and patch["derived"] is not None:
         raise DriverError("per-sensor formulas were replaced by derived_py (def derive(raw): return {...})", "derived_py")
     if bad:
-        raise DriverError("only name, description, sampling.interval_s, enabled, hardware, pins, derived_py and derived_items can be changed here (%s is defined by the driver - see drivers/%s/manifest.json)"
-                          % (", ".join(sorted(bad)), sid), sorted(bad)[0])
+        raise DriverError("only name, description, color, sampling.interval_s, enabled, hardware, pins, derived_py and derived_items can be changed here (%s is defined by the driver - see drivers/%s/manifest.json)"
+                          % (", ".join(sorted(bad)), did), sorted(bad)[0])
     with _lock:
         p = load_prefs()
         cur = dict(p["sensors"].get(sid) or {})
@@ -330,6 +393,16 @@ def update_prefs(sid, patch):
                 raise DriverError("name must be text ≤ 48 characters", "name")
             else:
                 cur["name"] = nm.strip()
+        if "color" in patch:
+            cv = patch["color"]
+            if cv is None or cv == "":
+                cur.pop("color", None)
+            elif not isinstance(cv, str) or not COLOR_RE.match(cv.strip()):
+                raise DriverError("color must be #rrggbb", "color")
+            elif cv.strip().lower() == str(m.get("color") or "").lower():
+                cur.pop("color", None)
+            else:
+                cur["color"] = cv.strip().lower()
         if "description" in patch:               # t151u: free-text description shown in Manage sensors "1. General"
             ds = patch["description"]
             if ds is None or (isinstance(ds, str) and not ds.strip()):
@@ -652,7 +725,8 @@ def to_def(eff):
             "mode": "real", "protocol": proto, "pins": [], "sampling": {k: eff["sampling"][k] for k in ("interval_s", "min_s", "max_s")},
             "values": vals, "script": "", "test": {"mock": {}}, "color": eff["color"], "c": c,
             "hardware": hardware.runtime(hw, m),
-            "builtin": True, "source": "driver", "script_builtin": False, "driver": True, "enabled": eff["enabled"]}
+            "builtin": True, "source": "driver", "script_builtin": False, "driver": True, "enabled": eff["enabled"],
+            "driver_id": eff.get("driver_id") or eff["id"]}
 
 
 # ------------------------------------------------------------------ t146u: remove (archive) a sensor
@@ -660,31 +734,111 @@ REMOVED_DIR = "_removed"
 
 
 def remove_driver(sid):
-    """Recoverable removal: move drivers/<id>/ to drivers/_removed/<id>-<YYYYmmdd-HHMMSS>/.
-    Readings history (the database) and data/sensor_prefs.json are left untouched, so moving the
-    folder back to drivers/<id>/ restores the sensor with its old name / interval / derived readings.
-    Refuses while another installed sensor depends on it (shared pool)."""
-    import shutil
-    import time as _t
-    if not ID_RE.match(sid or ""):
+    """Remove one sensor INSTANCE (recoverable). drivers/<driver_id>/ stays in the Driver Pool, so other
+    instances of the same driver keep working and the driver can be added again.
+    The instance entry moves to removed[sensor_id] in data/sensor_prefs.json (name, hardware, pins,
+    derived readings kept); adding the same id again restores it. An auto-bootstrapped id is also listed
+    in removed_instances so it does not come back by itself. Readings history is left untouched.
+    Refuses while another instance depends on it (shared pool)."""
+    if not INSTANCE_RE.match(sid or ""):
         raise DriverError("bad sensor id", "id")
     with _lock:
         ms = manifests()[0]
-        if sid not in ms:
-            raise DriverError("no driver '%s'" % sid, "id")
-        users = [o for o, m in ms.items() if o != sid and sid in ((m.get("driver") or {}).get("depends_on") or [])]
+        p = load_prefs()
+        inst = instance_drivers(ms, p)
+        if sid not in inst:
+            raise DriverError("no sensor '%s'" % sid, "id")
+        users = []
+        for o in sorted(inst):
+            if o == sid:
+                continue
+            e = effective(o, ms, p)
+            if e and sid in e["depends_on"]:
+                users.append(o)
         if users:
             raise DriverError("%s depends on %s (it reads %s from the shared pool) - remove %s first"
                               % (", ".join(users), sid, sid, ", ".join(users)), "depends_on")
-        src = os.path.join(DIR, sid)
-        base = os.path.join(DIR, REMOVED_DIR)
-        os.makedirs(base, exist_ok=True)
-        stamp = _t.strftime("%Y%m%d-%H%M%S")
-        dst = os.path.join(base, "%s-%s" % (sid, stamp))
-        n = 1
-        while os.path.exists(dst):
-            n += 1
-            dst = os.path.join(base, "%s-%s-%d" % (sid, stamp, n))
-        shutil.move(src, dst)
-    _MANIFEST_CACHE["sig"] = None
-    return "drivers/" + REMOVED_DIR + "/" + os.path.basename(dst)
+        did = inst[sid]
+        entry = dict((p.get("sensors") or {}).get(sid) or {})
+        entry.setdefault("driver_id", did)
+        p.setdefault("sensors", {}).pop(sid, None)
+        arch = dict(p.get("removed") or {})
+        arch[sid] = entry
+        p["removed"] = arch
+        m = ms.get(did) or {}
+        if sid == did and m.get("auto_instance", True) is not False:
+            rem = [x for x in (p.get("removed_instances") or []) if isinstance(x, str)]
+            if sid not in rem:
+                rem.append(sid)
+            p["removed_instances"] = rem
+        p["schema_version"] = SCHEMA_VERSION
+        _write_prefs(p)
+    return "data/sensor_prefs.json (removed.%s)" % sid
+
+
+def create_instance(body):
+    """Create a sensor instance from a pool driver: {driver_id, id, name?, color?}.
+    New instances start powered OFF (enabled: false) so wiring can be set before the first test.
+    Hardware and wiring come from the driver manifest defaults unless the same id was removed before
+    (then its archived settings are restored)."""
+    if not isinstance(body, dict):
+        raise DriverError("body must be a JSON object")
+    did = body.get("driver_id")
+    sid = body.get("id")
+    ms = manifests()[0]
+    if not isinstance(did, str) or did not in ms:
+        raise DriverError("choose a driver from the driver pool", "driver_id")
+    if not isinstance(sid, str) or not INSTANCE_RE.match(sid):
+        raise DriverError("Sensor ID: letters, digits and _ only; it must start with a letter or _ (max 39)", "id")
+    with _lock:
+        p = load_prefs()
+        inst = instance_drivers(ms, p)
+        if sid in inst:
+            raise DriverError("sensor id '%s' already exists" % sid, "id")
+        if len(inst) >= MAX_INSTANCES:
+            raise DriverError("at most %d sensors" % MAX_INSTANCES, "id")
+        arch = dict(p.get("removed") or {})
+        old = arch.pop(sid, None)
+        restored = isinstance(old, dict) and (old.get("driver_id") or sid) == did
+        e = dict(old) if restored else {}
+        e["driver_id"] = did
+        e["enabled"] = False
+        nm = body.get("name")
+        if nm is not None and nm != "":
+            if not isinstance(nm, str) or len(nm.strip()) > 48 or any(ord(c) < 32 for c in nm):
+                raise DriverError("name must be text <= 48 characters", "name")
+            if nm.strip():
+                e["name"] = nm.strip()
+        cv = body.get("color")
+        if cv not in (None, ""):
+            if not isinstance(cv, str) or not COLOR_RE.match(cv.strip()):
+                raise DriverError("color must be #rrggbb", "color")
+            if cv.strip().lower() != str(ms[did].get("color") or "").lower():
+                e["color"] = cv.strip().lower()
+        e.pop("order", None)
+        p.setdefault("sensors", {})[sid] = e
+        if arch:
+            p["removed"] = arch
+        else:
+            p.pop("removed", None)
+        if isinstance(p.get("removed_instances"), list) and sid in p["removed_instances"]:
+            p["removed_instances"] = [x for x in p["removed_instances"] if x != sid]
+        p["schema_version"] = SCHEMA_VERSION
+        _write_prefs(p)
+    return effective(sid), restored
+
+
+def driver_pool():
+    """Driver Pool for the Add sensor dialog."""
+    ms, warns = manifests()
+    inst = instance_drivers(ms)
+    out = []
+    for did, m in sorted(ms.items()):
+        hw = hardware.defaults(m)
+        out.append({"driver_id": did, "model": m["model"], "vendor": m.get("vendor", ""), "default_name": m["default_name"],
+                    "category": m["category"], "color": m.get("color") or "#5b6b7a", "summary": m.get("summary", ""),
+                    "transport": hw.get("transport") or m.get("protocol"), "auto_instance": m.get("auto_instance", True) is not False,
+                    "hardware": hw, "pins": m.get("pins") or [],
+                    "readings": [{"key": r["key"], "label": r.get("label") or r["key"], "unit": r.get("unit", "")} for r in m["readings"]],
+                    "instances": sorted(s for s, d in inst.items() if d == did)})
+    return out, warns

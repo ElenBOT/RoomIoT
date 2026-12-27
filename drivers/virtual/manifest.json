@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "id": "virtual",
+  "model": "Virtual sensor",
+  "vendor": "Room IoT",
+  "default_name": "Virtual sensor",
+  "category": "generic",
+  "color": "#7c3aed",
+  "summary": "Software sensor that generates a value (sine wave, random or fixed). No hardware and no wiring.",
+  "auto_instance": false,
+  "protocol": "virtual",
+  "hardware": {
+    "transport": "virtual",
+    "mode": "sine",
+    "base": "25.0",
+    "amplitude": "5.0",
+    "period_s": 300
+  },
+  "hardware_schema": {
+    "fields": {
+      "mode": {
+        "label": "Mode",
+        "type": "string",
+        "pattern": "sine|random|fixed",
+        "help": "sine, random or fixed"
+      },
+      "base": {
+        "label": "Base value",
+        "type": "string",
+        "pattern": "-?[0-9]+(\\.[0-9]+)?",
+        "help": "Centre of the sine wave, centre of the random range, or the fixed value"
+      },
+      "amplitude": {
+        "label": "Amplitude",
+        "type": "string",
+        "pattern": "-?[0-9]+(\\.[0-9]+)?",
+        "help": "Sine / random deviation from the base value"
+      },
+      "period_s": {
+        "label": "Period (s)",
+        "type": "integer",
+        "min": 1,
+        "max": 86400,
+        "help": "Length of one sine cycle in seconds"
+      }
+    }
+  },
+  "pins": [],
+  "sampling": {
+    "default_s": 60,
+    "min_s": 5,
+    "max_s": 3600
+  },
+  "driver": {
+    "kind": "c_plugin",
+    "plugin_c": "drivers/virtual/driver.c",
+    "template": "virtual",
+    "align": false,
+    "libs": "",
+    "depends_on": [],
+    "pool_file": "/run/sensor_ctx/<sensor_id>.json",
+    "runs_in": "sensord"
+  },
+  "readings": [
+    {
+      "key": "value",
+      "label": "Value",
+      "unit": "",
+      "digits": 2,
+      "color": "#7c3aed",
+      "notes": "Generated value."
+    }
+  ],
+  "derived_py": "def derive(raw):\n    return {}\n",
+  "derived_meta": {},
+  "notes": [
+    "Virtual sensors are for testing dashboards, derived readings and multiple instances without extra hardware."
+  ]
+}

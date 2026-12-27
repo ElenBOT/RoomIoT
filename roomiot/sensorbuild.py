@@ -246,6 +246,10 @@ def test_run(did, period_s=60, now=None):
         import drivers
         import hardware
         eff = drivers.effective(did)
+        if not eff:
+            m = drivers.manifest(did)
+            if m:
+                eff = {"hardware": hardware.defaults(m), "manifest": m}
         if eff:
             env.update(hardware.environment(hardware.runtime(eff["hardware"], eff["manifest"])))
         t0 = time.time()
@@ -344,7 +348,7 @@ def write_conf(defs):
         c = d.get("c")
         if not c or d.get("kind") != "sensor":
             continue
-        exe = os.path.join(paths(d["id"])["current"], "plugin")
+        exe = os.path.join(paths(d.get("driver_id") or d["id"])["current"], "plugin")   # one build per driver, shared by its instances
         if not os.path.exists(exe):
             continue
         st = int(d.get("sampling", {}).get("interval_s", 60))

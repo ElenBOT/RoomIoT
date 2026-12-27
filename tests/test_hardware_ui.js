@@ -97,7 +97,7 @@ setTimeout(()=>{console.error("UI test timed out"); process.exit(1);},10000).unr
  assert($("#sdHwMessages .sd-hw-error")); assert($("#sdSaveBtn").disabled); assert($("#sdHwSave").disabled);
  await save(); assert.equal(puts.length,0);
  set("bus","0");
- assert($("#sdHwMessages").textContent.includes("Conflict")); assert(!$("#sdHwSave").disabled);
+ assert($("#sdHwMessages").textContent.includes("Same I2C bus and address as")); assert(!$("#sdHwSave").disabled);
  set("bus","9"); assert($("#sdHwMessages").textContent.includes("/dev/i2c-9 does not exist"));
  set("addr","zz"); assert($("#sdHwMessages .sd-hw-error"));
  set("addr","0x78"); assert($("#sdHwMessages .sd-hw-error"));
