@@ -34,7 +34,7 @@
 #define MAXS 32
 typedef struct {
     int used; sconf c; int st; pid_t pid; int to_fd, from_fd, tfd, afd; char busy;
-    int restarts, stopping, want_restart; long long last_acq_ms; int last_rc; char last_msg[300];
+    int restarts, stopping, want_restart, acquired, reset_result; long long last_acq_ms; int last_rc; char last_msg[300];
     long acq_ok, acq_err, overruns, crashes; char rbuf[512]; int rlen; ino_t ino; time_t mtime;
 } sensor;
 static sensor S[MAXS];
@@ -60,6 +60,10 @@ static void send_cmd(sensor *s, const char *cmd) { if (s->to_fd >= 0 && write(s-
 
 static void spawn(sensor *s) {
     struct stat stt;
+    s->acquired = 0;
+    if (s->reset_result) {
+        s->last_rc = 0; s->last_msg[0] = 0; s->reset_result = 0;
+    }
     if (stat(s->c.exe, &stt) != 0) { snprintf(s->last_msg, sizeof s->last_msg, "no build at %s", s->c.exe); s->st = ST_ERROR; arm(s->afd, sched_backoff_ms(s->restarts++), 0); return; }
     s->ino = stt.st_ino; s->mtime = stt.st_mtime;
     int in[2], out[2];
@@ -118,7 +122,7 @@ static void on_reply(sensor *s, char *line) {
         if (rc == 0) { set_state(s, EV_STARTUP_OK); start_period(s); }
         else if (rc > 0) { set_state(s, EV_STARTUP_WARM); arm(s->afd, rc > 600000 ? 600000 : rc, 0); }
         else { set_state(s, EV_STARTUP_FAIL); kill_child(s, 0); }
-    } else if (was == 'A') { if (rc < 0) s->acq_err++; else { s->acq_ok++; s->restarts = 0; } }   /* back-off resets only after a good acquire */
+    } else if (was == 'A') { s->acquired = 1; if (rc < 0) s->acq_err++; else { s->acq_ok++; s->restarts = 0; } }   /* back-off resets only after a good acquire */
 }
 static void on_child_out(sensor *s) {
     for (;;) {
@@ -199,7 +203,12 @@ static int load_conf(void) {
         struct stat st; int exe_changed = strcmp(s->c.exe, c.exe) || stat(c.exe, &st) || st.st_ino != s->ino || st.st_mtime != s->mtime;
         int restart = exe_changed || s->c.enabled != c.enabled || s->c.align != c.align || s->c.period_ms != c.period_ms || strcmp(s->c.cfg, c.cfg);
         s->c = c;
-        if (restart) { s->restarts = 0; if (s->pid > 0) kill_child(s, c.enabled); else if (c.enabled) spawn(s); else s->st = ST_OFF; }
+        if (restart) {
+            s->restarts = 0; s->reset_result = 1;
+            if (s->pid > 0) kill_child(s, c.enabled);
+            else if (c.enabled) spawn(s);
+            else s->st = ST_OFF;
+        }
     }
     fclose(f);
     for (int i = 0; i < MAXS; i++) if (S[i].used && !seen[i]) { S[i].c.enabled = 0; kill_child(&S[i], 0); S[i].st = ST_OFF; }
@@ -219,9 +228,9 @@ static void command(int fd, char *cmd) {
         for (int i = 0; i < MAXS && k < (int)sizeof out - 700; i++) {
             sensor *s = &S[i]; if (!s->used) continue; char m[420]; jstr(m, sizeof m, s->last_msg);
             k += snprintf(out + k, sizeof out - k, "%s{\"id\":\"%s\",\"state\":\"%s\",\"enabled\":%d,\"pid\":%d,\"period_ms\":%d,\"busy\":%s,"
-                          "\"restarts\":%d,\"crashes\":%ld,\"acq_ok\":%ld,\"acq_err\":%ld,\"overruns\":%ld,\"last_rc\":%d,\"last_msg\":%s,\"last_acquire_age_ms\":%lld}",
+                          "\"restarts\":%d,\"crashes\":%ld,\"acq_ok\":%ld,\"acq_err\":%ld,\"overruns\":%ld,\"last_rc\":%d,\"last_msg\":%s,\"last_acquire_age_ms\":%lld,\"acquired\":%s}",
                           first ? "" : ",", s->c.id, sched_state_name(s->st), s->c.enabled, (int)s->pid, s->c.period_ms, s->busy ? "true" : "false",
-                          s->restarts, s->crashes, s->acq_ok, s->acq_err, s->overruns, s->last_rc, m, s->last_acq_ms ? now - s->last_acq_ms : -1);
+                          s->restarts, s->crashes, s->acq_ok, s->acq_err, s->overruns, s->last_rc, m, s->last_acq_ms ? now - s->last_acq_ms : -1, s->acquired ? "true" : "false");
             first = 0;
         }
         snprintf(out + k, sizeof out - k, "]}\n"); reply(fd, out); return;

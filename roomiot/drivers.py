@@ -262,7 +262,7 @@ def effective(sid, ms=None, prefs=None):
             src, derr, custom = default_py, "saved derive(raw) is invalid, the default is used: %s" % e, False
     items = derived_items_of(sid, pr, src, m, raw)
     der = items_as_derived(items, m) if isinstance(pr.get("derived_items"), list) else derived_list(sid, src, m, raw)
-    return {"id": sid, "hardware": hardware.effective(m, pr), "derived_items": items, "derived_items_custom": isinstance(pr.get("derived_items"), list), "name": pr.get("name") or m["default_name"], "model": m["model"], "vendor": m.get("vendor", ""),
+    return {"id": sid, "hardware": hardware.effective(m, pr), "pins": hardware.effective_pins(m, pr), "derived_items": items, "derived_items_custom": isinstance(pr.get("derived_items"), list), "name": pr.get("name") or m["default_name"], "model": m["model"], "vendor": m.get("vendor", ""),
             "category": m["category"], "color": m.get("color") or "#5b6b7a",
             "sampling": {"interval_s": iv, "min_s": int(s["min_s"]), "max_s": int(s["max_s"]), "default_s": int(s["default_s"])},
             "enabled": bool(pr.get("enabled", True)), "description": pr["description"] if isinstance(pr.get("description"), str) else (m.get("description") or ""), "order": int(pr["order"]) if isinstance(pr.get("order"), int) and not isinstance(pr.get("order"), bool) else None, "readings": raw, "derived": der,
@@ -313,11 +313,11 @@ def update_prefs(sid, patch):
         raise DriverError("no driver '%s'" % sid, "id")
     if not isinstance(patch, dict):
         raise DriverError("body must be a JSON object")
-    bad = set(patch) - {"name", "description", "sampling", "enabled", "order", "derived_py", "derived", "derived_items", "hardware"}
+    bad = set(patch) - {"name", "description", "sampling", "enabled", "order", "derived_py", "derived", "derived_items", "hardware", "pins"}
     if "derived" in patch and patch["derived"] is not None:
         raise DriverError("per-sensor formulas were replaced by derived_py (def derive(raw): return {...})", "derived_py")
     if bad:
-        raise DriverError("only name, description, sampling.interval_s, enabled, hardware, derived_py and derived_items can be changed here (%s is defined by the driver - see drivers/%s/manifest.json)"
+        raise DriverError("only name, description, sampling.interval_s, enabled, hardware, pins, derived_py and derived_items can be changed here (%s is defined by the driver - see drivers/%s/manifest.json)"
                           % (", ".join(sorted(bad)), sid), sorted(bad)[0])
     with _lock:
         p = load_prefs()
@@ -348,11 +348,27 @@ def update_prefs(sid, patch):
                 raise DriverError("sampling interval must be a whole number of seconds in %d-%d (manifest limits)" % (lo, hi), "interval_s")
             cur["sampling"] = {"interval_s": iv}
         if "hardware" in patch:
-            hw = hardware.apply_patch(m, cur.get("hardware"), patch["hardware"], DriverError)
+            hw_patch = patch["hardware"]
+            if isinstance(hw_patch, dict) and "pins" in hw_patch:
+                raise DriverError("send wiring rows as the top-level pins field", "pins")
+            hw = hardware.apply_patch(m, cur.get("hardware"), hw_patch, DriverError)
             if hw:
                 cur["hardware"] = hw
             else:
                 cur.pop("hardware", None)
+        if "pins" in patch:
+            if patch["pins"] is None:
+                cur.pop("pins", None)
+            else:
+                pins = hardware.validate_pins(patch["pins"], DriverError)
+                if pins == (m.get("pins") or []):
+                    cur.pop("pins", None)
+                else:
+                    cur["pins"] = pins
+        if isinstance(cur.get("hardware"), dict) and "wiring_note" in cur["hardware"]:
+            cur["hardware"] = {k: v for k, v in cur["hardware"].items() if k != "wiring_note"}
+            if not cur["hardware"]:
+                cur.pop("hardware")
         if "enabled" in patch:
             if not isinstance(patch["enabled"], bool):
                 raise DriverError("enabled must be true or false", "enabled")

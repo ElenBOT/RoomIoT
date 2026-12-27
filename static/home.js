@@ -283,7 +283,12 @@ function driverSensorRow(drv, idx, total){
   const val = el("span", "hm-li-val", driverLiveText(drv));
 
   const c = el("div", "hm-li-st");
-  c.appendChild(badge(st));
+  const sb = badge(st);
+  if(st === "disconnected"){
+    const reason = (drv.status_detail && drv.status_detail.sensor_error) || (drv.live && drv.live.error);
+    if(reason){ sb.title = reason; r.title = reason; }
+  }
+  c.appendChild(sb);
   const age = drv.live && drv.live.age_s != null && drv.enabled ? fmt("ago", {t: dur(drv.live.age_s)}) : "";
   if(age) c.appendChild(el("span", "hm-li-age", age));
 

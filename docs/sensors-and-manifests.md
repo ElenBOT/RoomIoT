@@ -26,11 +26,11 @@ Two layers make the effective sensor configuration (`roomiot/drivers.py`):
 | `category` | `temp_hum`, `light`, `air_quality` or `generic` |
 | `summary`, `notes`, `datasheet_notes` | Texts shown in the About popups of Manage sensors |
 | `protocol` | `i2c`, `spi`, `uart`, `1wire`, `gpio`, `analog`, `kernel`, `usb`, `serial`, `ble`, `mqtt`, `wifi` |
-| `hardware` | Default connection values, e.g. `{"transport": "i2c", "bus": 1, "addr": "0x38", "wiring_note": ""}` |
+| `hardware` | Default connection values, e.g. `{"transport": "i2c", "bus": 1, "addr": "0x38"}` |
 | `hardware_schema` | Editable fields and constraints: `fields` (`integer`, `hex` or `string`), `addr_fixed`, `addr_options`, `bus_range` |
 | `speed_khz` | I2C bus speed, e.g. 100 |
 | `overlay` | Device-tree overlay the bus needs, e.g. `i2c1` |
-| `pins` | Reference wiring for the default connection: list of `{header_pin, gpio, signal, wire / bus_fn}` for the wiring table |
+| `pins` | Default wiring record: list of `{header_pin, gpio, signal, wire / bus_fn}` for the wiring table |
 | `supply_v` | Supply voltage |
 | `sampling` | `{default_s, min_s, max_s}`; the UI only allows min_s..max_s |
 | `driver` | `{kind: "c_plugin", plugin_c, template, align, libs, depends_on, pool_file}` |
@@ -51,8 +51,7 @@ Short example (see `drivers/bh1750/manifest.json` for a full one):
   "hardware": {
     "transport": "i2c",
     "bus": 0,
-    "addr": "0x23",
-    "wiring_note": ""
+    "addr": "0x23"
   },
   "hardware_schema": {
     "addr_fixed": false,
@@ -78,13 +77,6 @@ Short example (see `drivers/bh1750/manifest.json` for a full one):
         "min": 3,
         "max": 119,
         "help": "7-bit hexadecimal address, e.g. 0x38"
-      },
-      "wiring_note": {
-        "label": "Wiring note",
-        "type": "string",
-        "max_length": 200,
-        "optional": true,
-        "runtime": false
       }
     }
   },
@@ -98,7 +90,7 @@ The full reference and the C plugin skeleton are in [`driver-guide.md`](driver-g
 
 ## `data/sensor_prefs.json`
 
-Per sensor: `name`, `description`, `sampling.interval_s`, `enabled`, `order`, `hardware`, and the derived readings
+Per sensor: `name`, `description`, `sampling.interval_s`, `enabled`, `order`, `hardware`, `pins`, and the derived readings
 (`derived_items`: list of `{key, label, unit, code}`, or the older single `derived_py`).
 Only these can be changed through the API. The driver manifest itself is never written by the web UI.
 
@@ -107,7 +99,7 @@ Only these can be changed through the API. The driver manifest itself is never w
 `PUT /hub/drivers/<id>/prefs` accepts a partial `hardware` object, for example:
 
 ```json
-{"hardware": {"bus": 1, "addr": "0x38", "wiring_note": "Header I2C1"}}
+{"hardware": {"bus": 1, "addr": "0x38"}}
 ```
 
 Only values that differ from the driver defaults are stored. Missing values use the manifest defaults, so
@@ -120,8 +112,23 @@ one field to `null` to reset that field. `GET /hub/drivers` returns the effectiv
 - **Warnings (saved, but shown to the user):** the I2C device does not exist, the address differs from a
   fixed or supported address of the chip, or another enabled sensor uses the same bus and address.
 
-The Hardware section of Manage sensors shows these fields as text boxes, with live errors and warnings.
-Saving a connection change regenerates `data/sensord/sensord.conf` and reloads `sensord`.
+The combined **Hardware & Wiring** section of Manage sensors shows these fields as text boxes, with live errors
+and warnings. Saving a connection change regenerates `data/sensord/sensord.conf` and reloads `sensord`.
+
+The power button beside **1. General** turns the selected sensor on or off immediately.
+Turn the sensor off before editing Hardware & Wiring: while it is on, those controls are disabled and
+the API rejects changes to hardware or pins with HTTP 409. Save the changes, then turn the sensor on
+again to reconnect. If an enabled sensor cannot open the bus, receives no acknowledgement, or reports an
+error, its status is **Disconnected** and the page shows the reason.
+
+The same section contains an editable wiring table. The same `PUT` request accepts `pins`: a list of up to
+40 rows, each with `header_pin` (1–200, or `null` if not connected), `gpio` (for example `PA18`, or `null`),
+`signal`, and `wire` or `bus_fn` (the description of the connection). Rows can be added or removed.
+`GET /hub/drivers` returns the effective `pins` and the manifest's `pins_defaults`. Send `{"pins": null}` to
+restore the defaults. **Reset to default** in the UI restores the connection settings and the wiring together.
+
+Wiring rows are only a record of the actual connections. The I2C pin-to-bus mapping is determined by the
+board's hardware / Device Tree overlay. Changing only `pins` does not restart the sensor plugin.
 
 ## Other transports
 
@@ -138,7 +145,7 @@ them without transport-specific code. For example:
 
 USB, BLE and MQTT drivers are not included yet: the driver itself must implement that communication.
 Field keys are lowercase letters, digits and `_`; values are strings or integers. Set `"runtime": false` on a
-field that is only informational, as with `wiring_note`. Do not store passwords or other secrets in a manifest.
+field that is only informational. Do not store passwords or other secrets in a manifest.
 
 ## Derived readings: `def derive(raw)`
 
@@ -166,8 +173,8 @@ def derive(raw):
 ## Manage sensors page
 
 Sections: 1. General (Sensor ID read-only, Name, Description), 2. Sampling interval (with storage estimate),
-3. Readings (raw read-only, derived editable, + Derived), 4. Hardware, 5. Wiring, 6. Runtime
-(Test read, Restart plugin, Reload sensord), 7. RAM pool.
+3. Readings (raw read-only, derived editable, + Derived), 4. Hardware & Wiring, 5. Runtime
+(Test read, Restart plugin, Reload sensord), 6. RAM pool.
 Changes stay a draft until **Save changes**; **Cancel** discards them. A sensor is enabled or disabled on Home.
 
 ## Removing a sensor

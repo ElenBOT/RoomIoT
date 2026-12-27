@@ -232,7 +232,16 @@ int main(int argc, char **argv) {
     char line[256];
     while (fgets(line, sizeof line, stdin)) {
         int rc;
-        if (line[0] == 'S') { ctx_reset(&D); rc = startup(); printf("R %d %s\n", rc, rc < 0 ? (D.error[0] ? oneline(D.error) : "startup failed") : "ok"); }
+        if (line[0] == 'S') {
+            ctx_reset(&D); rc = startup();
+            if (rc < 0) {
+                if (!D.error[0]) snprintf(D.error, sizeof D.error, "startup failed");
+                snprintf(D.status, sizeof D.status, "error");
+                D.ts = (double)time(NULL); D.seq++;
+                if (ctx_write(CTX_DIR, &D) != 0) log_msg("could not write %s/%s.json: %s", CTX_DIR, D.id, strerror(errno));
+            }
+            printf("R %d %s\n", rc, rc < 0 ? oneline(D.error) : "ok");
+        }
         else if (line[0] == 'A') { rc = run_acquire(atof(line + 1)); printf("R %d %s\n", rc, rc < 0 ? oneline(D.error) : "ok"); }
         else if (line[0] == 'Q') break;
         else printf("R -1 unknown command\n");

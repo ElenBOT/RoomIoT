@@ -75,6 +75,7 @@ function renderList(){
   for(const d of DATA.drivers){
     const st=statusOf(d);
     const b=el("button","hm-li sd-li st-"+st+(d.id===SEL?" on":"")); b.type="button"; b.dataset.id=d.id; b.setAttribute("role","listitem");
+    if(failureReason(d)) b.title=failureReason(d);
     const a=el("div","hm-li-a"); a.appendChild(el("b","hm-li-model",d.model)); a.appendChild(el("span","hm-li-sub",d.name));
     a.appendChild(el("span","sd-li-sum",summary(d))); b.appendChild(a);
     b.appendChild(el("span","hm-badge st-"+st,STATUS[st]));
@@ -135,7 +136,7 @@ function hwCheck(d, values, enabled){
         if(def!=null&&n!==parseInt(def,16)) warnings.push(d.model+" has a fixed address of "+def+". At "+clean.addr+" it will probably not respond.");
       }else if(options.length&&!options.some(x=>parseInt(x,16)===n))
         warnings.push(clean.addr+" is not a supported address for "+d.model+" (supported: "+options.join(", ")+"). The sensor may not respond.");
-      if(clean.bus!=null&&enabled&&DATA){
+      if(clean.bus!=null&&DATA){      /* warn before a disabled sensor is turned back on */
         for(const o of DATA.drivers||[]){
           const h=o.hardware;
           if(o.id!==d.id&&o.enabled&&h&&h.transport==="i2c"&&Number(h.bus)===clean.bus&&parseInt(h.addr,16)===n)
@@ -166,7 +167,12 @@ function hwPatch(d){
 }
 let HW_SERVER_ERROR=null;
 function paintHardware(){
-  const d=cur(); if(!d||!DRAFT||!DRAFT.hardware||DRAFT.id!==d.id) return;
+  const d=cur();
+  if(d&&DRAFT&&DRAFT.id===d.id&&(!DRAFT.hardware||!$("#sdHwMessages"))){
+    paintPowerAndStatus(d);
+    doc().querySelectorAll("#sdPins input, #sdPins button").forEach(x=>{ x.disabled=!!d.enabled||POWER_BUSY; });
+  }
+  if(!d||!DRAFT||!DRAFT.hardware||DRAFT.id!==d.id) return;
   const box=$("#sdHwMessages"); if(!box) return;
   const c=hwCheck(d,DRAFT.hardware,DRAFT.enabled);
   const errors=Object.values(c.errors);
@@ -191,13 +197,82 @@ function paintHardware(){
   banner("sd-hw-error","Cannot save these connection settings",errors);
   if(HW_SERVER_ERROR&&HW_SERVER_ERROR.id===d.id) banner("sd-hw-error","Not saved",[HW_SERVER_ERROR.text]);
   banner("sd-hw-warning","Check the connection — you can still save",c.warnings);
-  for(const id of ["sdSaveBtn","sdHwSave"]){ const s=$("#"+id); if(s) s.disabled=errors.length>0; }
+  paintPowerAndStatus(d);
+  const pinErrors=paintPins();
+  for(const id of ["sdSaveBtn","sdHwSave"]){ const s=$("#"+id); if(s) s.disabled=errors.length>0||pinErrors.length>0; }
+  const locked=!!d.enabled||POWER_BUSY;
+  doc().querySelectorAll("#sdHwEditor input, #sdHwEditor button, #sdPins input, #sdPins button").forEach(x=>{
+    if(x.id==="sdHwSave") x.disabled=locked||x.disabled;
+    else if(x.id==="sdPinAdd") x.disabled=locked||DRAFT.pins.length>=40;
+    else x.disabled=locked;
+  });
+  const lock=$("#sdHwLock"); if(lock) lock.hidden=!d.enabled;
+  if(locked&&(hwChanged(d)||pinsChanged(d))){ const s=$("#sdSaveBtn"); if(s) s.disabled=true; }
   const overlay=$("#sdHwOverlay");
   if(overlay&&d.hardware.transport==="i2c")
     overlay.textContent=c.clean.bus!=null?"i2c"+c.clean.bus+" (/dev/i2c-"+c.clean.bus+")":"–";
-  const note=$("#sdHwPinNote");
-  if(note) note.hidden=!(d.hardware.transport==="i2c"&&c.clean.bus!=null&&c.clean.bus!==Number((d.hardware_defaults||{}).bus));
 }
+const SD_POWER_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.8 6.8a8 8 0 1 0 10.4 0"></path></svg>';
+let POWER_BUSY=false;
+const HW_LOCK_MSG="Turn off the sensor above before editing hardware & wiring.";
+
+function failureReason(d){
+  if(!d||statusOf(d)!=="disconnected") return "";
+  const st=d.status_detail||{};
+  return st.sensor_error||(d.live&&d.live.error)||(st.reason==="stale"?"No recent reading":"No reading received from the sensor");
+}
+function paintPowerAndStatus(d){
+  const b=$("#sdPowerBtn");
+  if(b){
+    b.className="hm-ic-btn hm-sn-en sd-power"+(d.enabled?" is-on":"");
+    b.title=d.enabled?"Enabled (click to stop sampling)":"Disabled (click to enable sampling)";
+    b.setAttribute("aria-label",(d.enabled?"Disable ":"Enable ")+d.name);
+    b.setAttribute("aria-pressed",d.enabled?"true":"false");
+    b.disabled=POWER_BUSY;
+  }
+  const reason=failureReason(d), why=$("#sdStatusReason"), pill=$("#sdPill");
+  if(why){ why.textContent=reason; why.hidden=!reason; }
+  if(pill){ const st=statusOf(d); pill.className="hm-badge st-"+st; pill.textContent=STATUS[st]; pill.title=reason; }
+}
+async function togglePower(){
+  const d=cur(); if(!d||POWER_BUSY) return;
+  const next=!d.enabled;
+  if(next&&(hwChanged(d)||pinsChanged(d))){
+    setMsg("sdSaveMsg","Save or cancel the hardware & wiring changes before turning the sensor on.","bad");
+    return;
+  }
+  syncDraftFromForm();
+  POWER_BUSY=true; markDirty();
+  let j;
+  try{ j=await api("/hub/drivers/"+encodeURIComponent(d.id)+"/prefs","PUT",{enabled:next}); }
+  catch(e){ j={ok:false,error:e.message||"no answer"}; }
+  POWER_BUSY=false;
+  if(!j||!j.ok){
+    if(SEL===d.id) setMsg("sdSaveMsg","Not changed: "+((j&&j.error)||"no answer"),"bad");
+    markDirty(); return;
+  }
+  const apply=x=>{
+    if(!x) return;
+    x.enabled=next;
+    x.status=next?"starting":"disabled";
+    x.status_detail={status:x.status,reason:next?"first_reading_pending":"disabled"};
+  };
+  apply(d);
+  if(DRAFT&&DRAFT.id===d.id) DRAFT.enabled=next;
+  if(G.RoomSensors) G.RoomSensors.load(true);
+  await load(false);
+  const now=DATA&&DATA.drivers.find(x=>x.id===d.id);
+  if(DRAFT&&now&&DRAFT.id===d.id) DRAFT.enabled=!!now.enabled;
+  renderList(); markDirty();
+  if(SEL===d.id){
+    const failed=!(j.sensord&&j.sensord.reloaded);
+    setMsg("sdSaveMsg",failed?"Saved, but sensord did not reload. Reload sensord or restart the service.":(next?"Sensor turned on":"Sensor turned off"),failed?"bad":"ok");
+  }
+  if(next){
+    for(const ms of [1000,3000]) G.setTimeout(()=>{ if(!doc().hidden) load(false); },ms);
+  }
+}
+
 function hardwareEditor(d){
   const wrap=el("div","sd-hw-editor"); wrap.id="sdHwEditor";
   const grid=el("div","pe-grid sd-hw-grid"), sc=d.hardware_schema||{}, def=d.hardware_defaults||{};
@@ -208,38 +283,141 @@ function hardwareEditor(d){
     inp.setAttribute("aria-describedby","sdHwMessages");
     if(f.type==="integer") inp.inputMode="numeric";
     if(f.type==="hex") inp.placeholder="0x38";
-    if(k==="wiring_note") inp.placeholder="Optional, e.g. pins and cable";
-    let hint;
-    if(k==="wiring_note") hint="Optional note for your own reference";
-    else{
-      hint="Default: "+String(def[k]==null?"":def[k]);
-      if(d.hardware.transport==="i2c"&&k==="bus") hint+=" · 0–31"+(DATA&&Array.isArray(DATA.available_i2c_buses)?" · available: "+(DATA.available_i2c_buses.join(", ")||"none"):"");
-      if(d.hardware.transport==="i2c"&&k==="addr"){
-        if(sc.addr_fixed) hint+=" · fixed for this chip";
-        else if((sc.addr_options||[]).length) hint+=" · supported: "+sc.addr_options.join(", ");
-      }
+    let hint="Default: "+String(def[k]==null?"":def[k]);
+    if(d.hardware.transport==="i2c"&&k==="bus") hint+=" · 0–31"+(DATA&&Array.isArray(DATA.available_i2c_buses)?" · available: "+(DATA.available_i2c_buses.join(", ")||"none"):"");
+    if(d.hardware.transport==="i2c"&&k==="addr"){
+      if(sc.addr_fixed) hint+=" · fixed for this chip";
+      else if((sc.addr_options||[]).length) hint+=" · supported: "+sc.addr_options.join(", ");
     }
     const lab=field(f.label||k,inp,hint);
-    if(k==="wiring_note") lab.classList.add("sd-hw-wide");
     inp.addEventListener("input",()=>{ DRAFT.hardware[k]=inp.value; HW_SERVER_ERROR=null; markDirty(); });
     inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
     grid.appendChild(lab);
   }
   wrap.appendChild(grid);
+  const pins=pinsEditor(d); wrap.appendChild(pins);
   const msgs=el("div","sd-hw-messages"); msgs.id="sdHwMessages"; msgs.setAttribute("aria-live","polite"); wrap.appendChild(msgs);
   const actions=el("div","sd-hw-actions");
   const save=el("button","sm primary","Save changes"); save.type="button"; save.id="sdHwSave"; save.onclick=()=>saveChanges();
   const reset=el("button","sm","Reset to default"); reset.type="button"; reset.id="sdHwReset";
   reset.title="Fill in the driver defaults; click Save changes to apply";
   reset.onclick=()=>{
+    if(POWER_BUSY||!cur()||cur().enabled) return;
     for(const k of Object.keys(hwFields(d))){
       DRAFT.hardware[k]=def[k]==null?"":String(def[k]);
       const inp=$("#sdHw-"+k); if(inp) inp.value=DRAFT.hardware[k];
     }
+    DRAFT.pins=pinRows(pinsDefaults(d)); pins.rerenderPins();
     DRAFT.hardwareReset=true; HW_SERVER_ERROR=null; markDirty();
   };
   const msg=msgEl("sdHwSaveMsg");
   actions.append(save,reset,msg); wrap.appendChild(actions);
+  return wrap;
+}
+
+/* ---------------- editable wiring record (informational; not sent to sensord) ---------------- */
+function pinRows(list){
+  return (list||[]).map(p=>({
+    header_pin:p.header_pin==null?"":String(p.header_pin),
+    gpio:p.gpio==null?"":String(p.gpio),
+    signal:p.signal==null?"":String(p.signal),
+    note:String(p.bus_fn||p.wire||""),
+    noteKey:p.bus_fn?"bus_fn":"wire"
+  }));
+}
+function pinsDefaults(d){ return Array.isArray(d.pins_defaults)?d.pins_defaults:((d.manifest&&d.manifest.pins)||[]); }
+function pinsSaved(d){ return Array.isArray(d.pins)?d.pins:pinsDefaults(d); }
+function pinsCheck(rows){
+  const errors=[], clean=[], bad=new Set();
+  if(rows.length>40) errors.push("Wiring can have at most 40 rows.");
+  rows.forEach((r,i)=>{
+    const where="Wiring row "+(i+1), out={};
+    const fail=(k,msg)=>{ errors.push(where+": "+msg); bad.add(i+":"+k); };
+    const hp=String(r.header_pin||"").trim();
+    if(!hp) out.header_pin=null;
+    else if(!/^[0-9]{1,3}$/.test(hp)||Number(hp)<1||Number(hp)>200) fail("header_pin","header pin must be a whole number from 1 to 200, or empty if not connected.");
+    else out.header_pin=Number(hp);
+    const gpio=String(r.gpio||"").trim(), signal=String(r.signal||"").trim(), note=String(r.note||"").trim();
+    if(gpio&&(gpio.length>24||!/^[A-Za-z0-9_.-]+$/.test(gpio))) fail("gpio","GPIO must be a name such as PA18, or empty.");
+    if(!signal) fail("signal","signal is required (for example SCL or SDA).");
+    else if(signal.length>32||/[\x00-\x1f\x7f]/.test(signal)) fail("signal","signal must be at most 32 characters.");
+    if(note.length>200||/[\x00-\x1f\x7f]/.test(note)) fail("note","wire must be at most 200 characters.");
+    out.gpio=gpio||null; out.signal=signal;
+    if(note) out[r.noteKey==="bus_fn"?"bus_fn":"wire"]=note;
+    clean.push(out);
+  });
+  return {errors,clean,bad};
+}
+function pinsCanonical(rows){
+  return JSON.stringify(rows.map(r=>{
+    const hp=String(r.header_pin||"").trim();
+    return [/^[0-9]+$/.test(hp)?String(Number(hp)):hp,String(r.gpio||"").trim(),String(r.signal||"").trim(),String(r.note||"").trim()];
+  }));
+}
+function pinsChanged(d){
+  if(!d||!DRAFT||DRAFT.id!==d.id||!Array.isArray(DRAFT.pins)) return false;
+  return pinsCanonical(DRAFT.pins)!==pinsCanonical(pinRows(pinsSaved(d)));
+}
+function paintPins(){
+  const d=cur(); if(!d||!DRAFT||DRAFT.id!==d.id||!Array.isArray(DRAFT.pins)) return [];
+  const c=pinsCheck(DRAFT.pins);
+  doc().querySelectorAll("#sdPins [data-pin]").forEach(inp=>{
+    const bad=c.bad.has(inp.dataset.pin);
+    inp.classList.toggle("sd-hw-invalid",bad);
+    inp.setAttribute("aria-invalid",bad?"true":"false");
+  });
+  const box=$("#sdPinsMessages");
+  if(box){
+    box.textContent="";
+    if(c.errors.length){
+      const b=el("div","sd-hw-banner sd-hw-error"); b.setAttribute("role","alert");
+      const ul=el("ul"); c.errors.forEach(x=>ul.appendChild(el("li",null,x))); b.appendChild(ul); box.appendChild(b);
+    }
+  }
+  return c.errors;
+}
+function pinsEditor(d){
+  const wrap=el("div","sd-pins-editor"); wrap.id="sdPins";
+  const note=el("p","sd-pins-note",d.hardware&&d.hardware.transport&&d.hardware.transport!=="i2c"
+    ?"This table records your actual wiring."
+    :"I2C pin-to-bus mapping is determined by the board's hardware / Device Tree overlay; this table records your actual wiring.");
+  note.id="sdHwPinNote"; wrap.appendChild(note);
+  const scroll=el("div","sd-pins-scroll"), t=el("table","sd-tbl sd-pins");
+  const head=el("thead"), hr=el("tr");
+  for(const h of ["Header pin","SoC GPIO","Signal","Wire / notes",""]) hr.appendChild(el("th",null,h));
+  head.appendChild(hr); t.appendChild(head);
+  const body=el("tbody"); t.appendChild(body); scroll.appendChild(t); wrap.appendChild(scroll);
+  const msgs=el("div"); msgs.id="sdPinsMessages"; msgs.setAttribute("aria-live","polite"); wrap.appendChild(msgs);
+  const add=el("button","sm","+ Pin"); add.type="button"; add.id="sdPinAdd";
+  const render=()=>{
+    body.textContent="";
+    DRAFT.pins.forEach((r,i)=>{
+      const tr=el("tr");
+      for(const [k,label] of [["header_pin","Header pin"],["gpio","SoC GPIO"],["signal","Signal"],["note","Wire / notes"]]){
+        const td=el("td"), inp=el("input"); inp.type="text"; inp.value=r[k]; inp.autocomplete="off"; inp.spellcheck=false;
+        inp.dataset.pin=i+":"+k;
+        inp.setAttribute("aria-label","Wiring row "+(i+1)+" "+label);
+        if(k==="header_pin") inp.inputMode="numeric";
+        inp.addEventListener("input",()=>{ r[k]=inp.value; HW_SERVER_ERROR=null; markDirty(); });
+        inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
+        td.appendChild(inp); tr.appendChild(td);
+      }
+      const td=el("td","sd-pin-remove"), rm=el("button","sm","×"); rm.type="button";
+      rm.title="Remove row"; rm.setAttribute("aria-label","Remove wiring row "+(i+1));
+      rm.onclick=()=>{ if(cur()&&cur().enabled||POWER_BUSY) return; DRAFT.pins.splice(i,1); HW_SERVER_ERROR=null; render(); markDirty(); };
+      td.appendChild(rm); tr.appendChild(td); body.appendChild(tr);
+    });
+    add.disabled=DRAFT.pins.length>=40;
+  };
+  add.onclick=()=>{
+    if(DRAFT.pins.length>=40||POWER_BUSY||(cur()&&cur().enabled)) return;
+    DRAFT.pins.push({header_pin:"",gpio:"",signal:"",note:"",noteKey:"wire"});
+    render(); markDirty();
+    const first=body.querySelector('input[data-pin="'+(DRAFT.pins.length-1)+':header_pin"]'); if(first) first.focus();
+  };
+  wrap.rerenderPins=render;
+  render();
+  wrap.appendChild(add);
   return wrap;
 }
 
@@ -248,6 +426,7 @@ function snapshot(d){
   const snap={id:d.id, name:d.name||"", description:d.description||"", enabled:!!d.enabled, interval:String(d.sampling.interval_s),
           items:itemsOfSaved(d).map(cleanItem)};
   if(Object.keys(hwFields(d)).length) snap.hardware=hwSnapshot(d);
+  snap.pins=pinRows(pinsSaved(d));
   return snap;
 }
 function resetDraft(d){ DRAFT=d?snapshot(d):null; EDIT=d?{id:d.id, rows:[]}:null; }
@@ -255,7 +434,7 @@ function isDirty(){
   const d=cur(); if(!d||!DRAFT||DRAFT.id!==d.id) return false;
   const b=snapshot(d);
   if(DRAFT.name.trim()!==b.name || (DRAFT.description||"").trim()!==b.description || DRAFT.enabled!==b.enabled || String(DRAFT.interval).trim()!==b.interval) return true;
-  if(hwChanged(d)) return true;
+  if(hwChanged(d)||pinsChanged(d)) return true;
   if(JSON.stringify(DRAFT.items.map(cleanItem))!==JSON.stringify(b.items)) return true;
   if(EDIT&&EDIT.id===d.id&&EDIT.rows.length) return true;
   return false;
@@ -289,6 +468,10 @@ function validateDraft(d){
     const he=Object.values(hwCheck(d,DRAFT.hardware,DRAFT.enabled).errors);
     if(he.length) return he[0];
   }
+  if(Array.isArray(DRAFT.pins)){
+    const pe=pinsCheck(DRAFT.pins).errors;
+    if(pe.length) return pe[0];
+  }
   if(EDIT&&EDIT.id===d.id&&EDIT.rows.length) return "Finish the new derived reading (click its Value cell) or delete it first";
   const raw=new Set((d.readings||[]).map(r=>r.key)), seen=new Set();
   for(const it of DRAFT.items){
@@ -302,6 +485,9 @@ function validateDraft(d){
 }
 async function saveChanges(){
   const d=cur(); if(!d||!DRAFT) return false;
+  if((d.enabled||POWER_BUSY)&&(hwChanged(d)||pinsChanged(d))){
+    setMsg("sdSaveMsg",HW_LOCK_MSG,"bad"); setMsg("sdHwSaveMsg",HW_LOCK_MSG,"bad"); return false;
+  }
   const err=validateDraft(d);
   if(err){ setMsg("sdSaveMsg",err,"bad"); return false; }
   const b=snapshot(d), patch={};
@@ -314,6 +500,10 @@ async function saveChanges(){
   const itemsChanged=JSON.stringify(items)!==JSON.stringify(b.items);
   if(itemsChanged) patch.derived_items=items;
   if(hwChanged(d)) patch.hardware=hwPatch(d);
+  if(pinsChanged(d)){
+    const pc=pinsCheck(DRAFT.pins).clean;
+    patch.pins=pinsCanonical(DRAFT.pins)===pinsCanonical(pinRows(pinsDefaults(d)))?null:pc;
+  }
   if(!Object.keys(patch).length){ setMsg("sdSaveMsg","No changes","info"); markDirty(); return true; }
   setMsg("sdSaveMsg","Saving…","info");
   setMsg("sdHwSaveMsg","Saving…","info");
@@ -323,7 +513,7 @@ async function saveChanges(){
   if(!j.ok){
     setMsg("sdSaveMsg","Not saved: "+j.error,"bad");
     setMsg("sdHwSaveMsg","Not saved: "+j.error,"bad");
-    if("hardware" in patch){ HW_SERVER_ERROR={id:d.id,text:j.error}; paintHardware(); }
+    if("hardware" in patch||"pins" in patch){ HW_SERVER_ERROR={id:d.id,text:j.error}; paintHardware(); }
     return false;
   }
   HW_SERVER_ERROR=null;
@@ -371,7 +561,7 @@ const ABOUT = {
       "A Python function `def derive(raw)` computes extra readings from this sensor's raw values, e.g. feels-like temperature.",
       "Derived values are stored with the same timestamp as the raw sample."]},
     {h:"This page", items:[
-      "Here you change the name, description, sampling interval and derived readings. A sensor is enabled or disabled on Home.",
+      "Here you change the name, description, sampling interval and derived readings. Use the power button beside General to turn the sensor on or off. Turn it off before editing Hardware & Wiring.",
       "Changes stay a draft until you click Save changes; Cancel discards them.",
       "Delete sensor moves the driver folder to `drivers/_removed/` and stops the sensor. Its history is kept; moving the folder back restores it."]}
   ],
@@ -401,16 +591,13 @@ const ABOUT = {
     {h:"From the manifest", items:[
       m.summary || null,
       "Chip, supply, dependencies and default connection settings come from `drivers/"+d.id+"/manifest.json`. Connection changes are saved as user preferences and restart this sensor without recompiling."]},
+    {h:"Header pins", items:[
+      "The wiring table records your actual connections. Editing it does not change the board's pin mapping or restart the sensor."]},
     {h:"Raw reading specs", items:[
       "Datasheet range, accuracy and resolution of each raw reading."]},
     {h:"Default derive(raw)", items:[
       "The manifest's derived-reading code, used when no custom derived readings are saved."]},
     ...(((m.notes||[]).length || (m.datasheet_notes||[]).length) ? [{h:"Notes", items:[...(m.notes||[]), ...(m.datasheet_notes||[])]}] : [])
-  ],
-  wiring: (m) => [
-    {h:"Header pins", items:[
-      "Connections on the 26-pin header of the Orange Pi Zero: physical header pin, the SoC GPIO name, the signal and its bus function."]},
-    ...((m.notes||[]).length ? [{h:"Notes", items:m.notes}] : [])
   ],
   runtime: [
     {h:"How a sensor runs", items:[
@@ -487,6 +674,7 @@ function renderPanel(){
   const sub=el("p","pe-sub sd-model");
   sub.appendChild(doc().createTextNode(d.model+" · "+d.id+" · "));
   const st=statusOf(d); const pill=el("span","hm-badge st-"+st,STATUS[st]); pill.id="sdPill"; sub.appendChild(pill);
+  const why=el("span","sd-status-reason"); why.id="sdStatusReason"; sub.appendChild(why);
   hl.appendChild(sub);
   head.appendChild(hl);
   const acts=el("div","pe-actions sd-actions");
@@ -523,6 +711,10 @@ function buildSections(p, d){
   const m=d.manifest||{};
   /* 1. General (t151u: same layout as Manage dashboards "1. General": ID + Name, then Description; no Enabled here, it stays on Home) */
   const s1=card(1,"General","sdSettings", null);   /* t148u: no About on section 1 */
+  const power=el("button","hm-ic-btn hm-sn-en sd-power"); power.type="button"; power.id="sdPowerBtn";
+  power.innerHTML=SD_POWER_SVG; power.onclick=togglePower;
+  const generalHead=s1.querySelector(".sd-card-head");
+  generalHead.insertBefore(power,generalHead.querySelector("h2").nextSibling);
   const g=el("div","pe-grid sd-general");
   const sid=el("input"); sid.id="sdId"; sid.type="text"; sid.value=d.id; sid.readOnly=true; sid.tabIndex=-1;
   sid.title="Sensor ID (driver folder drivers/"+d.id+"/, read-only)"; sid.setAttribute("aria-label","Sensor ID");
@@ -587,10 +779,12 @@ function buildSections(p, d){
   hd.insertBefore(add, hd.querySelector(".sd-about"));
   const lt=el("div"); lt.id="sdLive"; s3.appendChild(lt); p.appendChild(s3);
 
-  /* 4. Hardware */
-  const s4=card(4,"Hardware","sdHw", "hardware", "About hardware", (d,m)=>ABOUT.hardware(d,m));
+  /* 4. Hardware & Wiring */
+  const s4=card(4,"Hardware & Wiring","sdHw", "hardware", "About hardware & wiring", (d,m)=>ABOUT.hardware(d,m));
+  const lock=el("p","sd-hw-lock",HW_LOCK_MSG); lock.id="sdHwLock"; lock.hidden=!d.enabled; s4.appendChild(lock);
   const editableHw=Object.keys(hwFields(d)).length>0;
   if(editableHw) s4.appendChild(hardwareEditor(d));
+  else s4.appendChild(pinsEditor(d));
   let overlay=m.overlay;
   if(editableHw&&d.hardware.transport==="i2c"){ overlay=el("span"); overlay.id="sdHwOverlay"; overlay.textContent=m.overlay||""; }
   s4.appendChild(kvTable([["Chip",m.model+(m.vendor?" ("+m.vendor+")":"")],["Category",m.category],["Protocol",String(m.protocol||"").toUpperCase()],
@@ -602,15 +796,8 @@ function buildSections(p, d){
   s4.appendChild(el("h4","sd-h4","Default derive(raw)")); const dp=el("pre","sd-json sd-mono"); dp.id="sdDefaultPy"; dp.textContent=d.derived_py_default||""; s4.appendChild(dp);
   p.appendChild(s4);
 
-  /* 5. Wiring */
-  const s5=card(5,"Wiring","sdWiring", "wiring", "About wiring", (d,m)=>ABOUT.wiring(m));
-  const pinNote=el("p","sd-hw-banner sd-hw-warning","The table below shows the driver default wiring. Use the pins for the bus selected in Hardware.");
-  pinNote.id="sdHwPinNote"; pinNote.hidden=true; s5.appendChild(pinNote);
-  s5.appendChild(table(["Header pin","SoC GPIO","Signal","Notes"], (m.pins||[]).map(x=>[x.header_pin==null?"–":x.header_pin, x.gpio||"–", x.signal, x.bus_fn||x.wire||""]), "sd-pins"));
-  p.appendChild(s5);
-
   /* 7. Runtime & RAM pool */
-  const s6=card(6,"Runtime","sdRuntime", "runtime", "About runtime", null);
+  const s6=card(5,"Runtime","sdRuntime", "runtime", "About runtime", null);
   const rt=el("div"); rt.id="sdRt"; s6.appendChild(rt);
   const f=el("div","hm-foot");
   const tr=el("button","sm","Test read"); tr.type="button"; tr.id="sdTestRead"; tr.title="Test read (acquire now)";
@@ -624,7 +811,7 @@ function buildSections(p, d){
   p.appendChild(s6);
 
   /* 7. RAM pool */
-  const s7=card(7,"RAM pool","sdPool", "pool", "About RAM pool", d=>ABOUT.pool(d));
+  const s7=card(6,"RAM pool","sdPool", "pool", "About RAM pool", d=>ABOUT.pool(d));
   const pb=el("div"); pb.id="sdPoolBody"; s7.appendChild(pb);
   p.appendChild(s7);
 }
@@ -903,7 +1090,7 @@ function refreshLive(){
   else updateLiveValues(d);
   fillRuntime(d);
   paintHardware();
-  const p=$("#sdPill"), st=statusOf(d); if(p){ p.className="hm-badge st-"+st; p.textContent=STATUS[st]; }
+  paintPowerAndStatus(d);
 }
 function boot(){
   wireT116u();

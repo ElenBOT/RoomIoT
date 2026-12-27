@@ -11,8 +11,7 @@
   "hardware": {
     "transport": "i2c",
     "bus": 0,
-    "addr": "0x23",
-    "wiring_note": ""
+    "addr": "0x23"
   },
   "hardware_schema": {
     "addr_fixed": false,
@@ -38,13 +37,6 @@
         "min": 3,
         "max": 119,
         "help": "7-bit hexadecimal address, e.g. 0x38"
-      },
-      "wiring_note": {
-        "label": "Wiring note",
-        "type": "string",
-        "max_length": 200,
-        "optional": true,
-        "runtime": false
       }
     }
   },

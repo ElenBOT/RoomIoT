@@ -216,7 +216,7 @@ def sensor_status(did, now=None):
     ts = doc.get("ts")
     age = max(0, int(now - float(ts))) if ts else None
     out = {"age_s": age, "service_up_s": up, "sensor": did}
-    if doc.get("status") == "error":
+    if doc.get("status") in ("error", "disconnected") or doc.get("error"):
         out.update(status="disconnected", reason="stale" if age is not None else "no_reading",
                    sensor_error=str(doc.get("error") or "error")[:200])
     elif age is not None and age < FRESH_S:

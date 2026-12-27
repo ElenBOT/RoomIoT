@@ -52,8 +52,8 @@ Annotated example (`drivers/aht20/manifest.json`; comments are not allowed in th
   "summary": "One paragraph: what it is, where it sits, what it is used for.",
   "protocol": "i2c",                 // i2c | spi | uart | 1wire | gpio | analog | kernel | usb | serial | ble | mqtt | wifi
   "speed_khz": 100,
-  "hardware": {"transport": "i2c", "bus": 1, "addr": "0x38", "wiring_note": ""},
-  "hardware_schema": {"addr_fixed": true, "addr_options": ["0x38"], "bus_range": {"min": 0, "max": 31}, "fields": {"bus": {"label": "I2C Bus", "type": "integer", "min": 0, "max": 31, "help": "Bus number 0-31 for /dev/i2c-N"}, "addr": {"label": "I2C Address", "type": "hex", "min": 3, "max": 119, "help": "7-bit hexadecimal address, e.g. 0x38"}, "wiring_note": {"label": "Wiring note", "type": "string", "max_length": 200, "optional": true, "runtime": false}}},
+  "hardware": {"transport": "i2c", "bus": 1, "addr": "0x38"},
+  "hardware_schema": {"addr_fixed": true, "addr_options": ["0x38"], "bus_range": {"min": 0, "max": 31}, "fields": {"bus": {"label": "I2C Bus", "type": "integer", "min": 0, "max": 31, "help": "Bus number 0-31 for /dev/i2c-N"}, "addr": {"label": "I2C Address", "type": "hex", "min": 3, "max": 119, "help": "7-bit hexadecimal address, e.g. 0x38"}}},
   "overlay": "i2c1",                 // device-tree overlay it needs (root + manual power cycle to enable)
   "pins": [                          // Orange Pi Zero 26-pin header
     {"header_pin": 17, "gpio": null,   "signal": "3V3", "wire": "VIN"},
@@ -93,7 +93,7 @@ An invalid manifest is skipped and listed as a warning on the Sensors page.
 `data/sensor_prefs.json` (written by the UI; stores only user overrides):
 ```json
 {"schema_version": 1, "sensors": {"aht20": {"name": "AHT20 room sensor", "sampling": {"interval_s": 60},
-  "hardware": {"wiring_note": "30 cm lead"},
+  "pins": [{"header_pin": 18, "gpio": "PA18", "signal": "SCL", "wire": "SCL of the AHT20"}],
   "enabled": true, "derived_py": "def derive(raw):\n    return {\"feels_like\": ...}\n"}}}
 ```
 No `derived_py` key = the manifest default. A manifest update never overwrites prefs; if saved code
@@ -136,7 +136,7 @@ percent-encoded). `sensord` passes each pair to that plugin only, as `SENSOR_CFG
 In `startup()`, use `cfg_int("bus", 1)` for decimal or hexadecimal integers and `cfg_str("port", "/dev/ttyUSB0")`
 for text. If a variable is missing, the supplied default is used; a malformed integer makes `cfg_int` return -1.
 When the configuration changes, `reload` restarts only the affected plugin with the new environment.
-No recompilation is needed. Changing only the wiring note does not restart the plugin.
+No recompilation is needed. The `pins` preference only records the wiring and is never sent to `sensord`.
 
 To add a USB serial, BLE or MQTT driver, declare its fields in the same `hardware` and `hardware_schema`
 blocks (see [sensors and manifests](sensors-and-manifests.md#other-transports)) and read them with these

@@ -16,19 +16,20 @@ MAX_CFG = 4095
 
 def defaults(m):
     if isinstance(m.get("hardware"), dict):
-        return copy.deepcopy(m["hardware"])
+        return {k: copy.deepcopy(v) for k, v in m["hardware"].items() if k != "wiring_note"}
     if m.get("protocol") == "i2c":
-        return {"transport": "i2c", "bus": m.get("bus_num"), "addr": m.get("address"), "wiring_note": ""}
+        return {"transport": "i2c", "bus": m.get("bus_num"), "addr": m.get("address")}
     return {}
 
 
 def schema(m):
     sc = copy.deepcopy(m.get("hardware_schema") or {})
+    if isinstance(sc, dict) and isinstance(sc.get("fields"), dict):
+        sc["fields"].pop("wiring_note", None)      # removed field; ignore legacy manifests
     if not sc and m.get("protocol") == "i2c":
         sc = {"addr_fixed": bool(m.get("address_fixed")), "fields": {
             "bus": {"label": "I2C Bus", "type": "integer", "min": 0, "max": 31},
-            "addr": {"label": "I2C Address", "type": "hex", "min": 3, "max": 119},
-            "wiring_note": {"label": "Wiring note", "type": "string", "max_length": 200, "optional": True, "runtime": False}}}
+            "addr": {"label": "I2C Address", "type": "hex", "min": 3, "max": 119}}}
     return sc
 
 
@@ -42,6 +43,8 @@ def normalize_manifest(m, where, Error):
         raise Error("%s: hardware must be an object with a transport" % where, "hardware")
     if not isinstance(sc, dict) or not isinstance(sc.get("fields", {}), dict):
         raise Error("%s: hardware_schema must be an object with fields" % where, "hardware_schema")
+    hw.pop("wiring_note", None)
+    sc.get("fields", {}).pop("wiring_note", None)
     for k, f in sc.get("fields", {}).items():
         if not KEY_RE.match(k) or k == "transport" or not isinstance(f, dict):
             raise Error("%s: invalid hardware_schema field '%s'" % (where, k), "hardware_schema")
@@ -123,8 +126,10 @@ def apply_patch(m, current, patch, Error):
         raise Error("hardware must be an object, or null to reset to defaults", "hardware")
     base = defaults(m)
     fields = schema(m).get("fields", {})
-    out = dict(current) if isinstance(current, dict) else {}
+    out = {k: v for k, v in current.items() if k != "wiring_note"} if isinstance(current, dict) else {}
     for k, v in patch.items():
+        if k == "wiring_note":                     # removed field; ignore legacy clients
+            continue
         if k == "transport":
             if v != base.get("transport"):
                 raise Error("transport is defined by the driver and cannot be changed here", "hardware.transport")
@@ -192,23 +197,23 @@ def warnings(eff, all_eff):
             out.append("%s has a fixed address of %s. At %s it will probably not respond." % (m["model"], default, addr))
     elif options and n not in [int(x, 16) for x in options]:
         out.append("%s is not a supported address for %s (supported: %s). The sensor may not respond." % (addr, m["model"], ", ".join(options)))
-    if eff.get("enabled", True):
-        for o in all_eff:
-            oh = o.get("hardware") or {}
-            if o["id"] != eff["id"] and o.get("enabled", True) and oh.get("transport") == "i2c" and oh.get("bus") == bus:
-                try:
-                    same = int(str(oh.get("addr")), 16) == n
-                except ValueError:
-                    same = False
-                if same:
-                    out.append("Conflict: %s (%s) also uses /dev/i2c-%s at %s. Both sensors may return incorrect readings or fail; use a different bus or address." % (o["name"], o["id"], bus, addr))
+    # Also warn while editing a disabled sensor, before it is turned back on.
+    for o in all_eff:
+        oh = o.get("hardware") or {}
+        if o["id"] != eff["id"] and o.get("enabled", True) and oh.get("transport") == "i2c" and oh.get("bus") == bus:
+            try:
+                same = int(str(oh.get("addr")), 16) == n
+            except ValueError:
+                same = False
+            if same:
+                out.append("Conflict: %s (%s) also uses /dev/i2c-%s at %s. Both sensors may return incorrect readings or fail; use a different bus or address." % (o["name"], o["id"], bus, addr))
     return out
 
 
 def runtime(hw, m=None):
     fields = schema(m).get("fields", {}) if m else {}
     return {k: v for k, v in (hw or {}).items()
-            if k != "wiring_note" and fields.get(k, {}).get("runtime", True)}
+            if k not in ("wiring_note", "pins") and fields.get(k, {}).get("runtime", True)}
 
 
 def encode(hw, m=None):
@@ -217,3 +222,58 @@ def encode(hw, m=None):
 
 def environment(hw):
     return {"SENSOR_CFG_" + k.upper(): str(v) for k, v in runtime(hw).items()}
+
+
+# Informational wiring record; never passed to sensord.
+MAX_PINS = 40
+PIN_LIMITS = {"gpio": 24, "signal": 32, "wire": 200, "bus_fn": 200}
+
+
+def validate_pins(pins, Error):
+    if not isinstance(pins, list) or len(pins) > MAX_PINS:
+        raise Error("pins must be a list of at most %d rows" % MAX_PINS, "pins")
+    out = []
+    for i, row in enumerate(pins):
+        where = "Wiring row %d" % (i + 1)
+        field = "pins[%d]" % i
+        if not isinstance(row, dict) or set(row) - {"header_pin", "gpio", "signal", "wire", "bus_fn"}:
+            raise Error("%s must contain only header_pin, gpio, signal and wire or bus_fn" % where, field)
+        hp = row.get("header_pin")
+        if hp is None or (isinstance(hp, str) and not hp.strip()):
+            hp = None
+        else:
+            if isinstance(hp, str) and re.fullmatch(r"[0-9]{1,3}", hp.strip()):
+                hp = int(hp.strip())
+            if isinstance(hp, bool) or not isinstance(hp, int) or not 1 <= hp <= 200:
+                raise Error("%s: header pin must be a whole number from 1 to 200, or empty if not connected" % where, field)
+        clean = {"header_pin": hp}
+        for k, limit in PIN_LIMITS.items():
+            v = row.get(k)
+            if v is None:
+                v = ""
+            if not isinstance(v, str):
+                raise Error("%s: %s must be text" % (where, k), field)
+            v = v.strip()
+            if len(v) > limit or any(ord(c) < 32 or ord(c) == 127 for c in v):
+                raise Error("%s: %s must be text of at most %d characters" % (where, k, limit), field)
+            if k == "gpio":
+                if v and not re.fullmatch(r"[A-Za-z0-9_.-]+", v):
+                    raise Error("%s: GPIO must be a name such as PA18, or empty" % where, field)
+                clean[k] = v or None
+            elif k == "signal":
+                if not v:
+                    raise Error("%s: signal is required (for example SCL or SDA)" % where, field)
+                clean[k] = v
+            elif v or (k == "wire" and "wire" in row) or (k == "bus_fn" and "bus_fn" in row):
+                clean[k] = v
+        out.append(clean)
+    return out
+
+
+def effective_pins(m, pr):
+    if isinstance(pr.get("pins"), list):
+        try:
+            return validate_pins(pr["pins"], ValueError)
+        except (ValueError, TypeError):
+            pass
+    return copy.deepcopy(m.get("pins") or [])

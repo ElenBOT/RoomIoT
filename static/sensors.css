@@ -154,7 +154,6 @@ body[data-page="sensors"] .pe-main.pe-manager{margin:10px 0;padding:0 10px}
 /* Editable connection settings */
 .sd-hw-editor{margin:4px 0 12px}
 .sd-hw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.sd-hw-grid .sd-hw-wide{grid-column:1/-1}
 .sd-sec .sd-hw-grid input.sd-hw-invalid{border-color:#dc2626;box-shadow:0 0 0 1px #dc2626}
 .sd-sec .sd-hw-grid input.sd-hw-caution{border-color:#d97706;box-shadow:0 0 0 1px #d97706}
 .sd-hw-banner{margin:8px 0;padding:8px 10px;border:1px solid;border-radius:5px;font-size:.84rem;overflow-wrap:anywhere}
@@ -164,3 +163,23 @@ body[data-page="sensors"] .pe-main.pe-manager{margin:10px 0;padding:0 10px}
 .sd-hw-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
 #sdSaveBtn:disabled,#sdHwSave:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:760px){.sd-hw-grid{grid-template-columns:minmax(0,1fr)}}
+.sd-pins-editor{margin-top:10px}
+.sd-pins-note{margin:0 0 6px;font-size:.8rem;color:var(--muted)}
+.sd-pins-scroll{overflow-x:auto;margin-bottom:6px}
+.sd-pins-editor .sd-pins{min-width:480px;table-layout:fixed}
+.sd-pins-editor .sd-pins th,.sd-pins-editor .sd-pins td{padding:3px 4px;vertical-align:middle}
+.sd-pins-editor .sd-pins th:nth-child(1){width:76px}
+.sd-pins-editor .sd-pins th:nth-child(2){width:88px}
+.sd-pins-editor .sd-pins th:nth-child(3){width:80px}
+.sd-pins-editor .sd-pins th:nth-child(5){width:34px}
+.sd-pins-editor .sd-pins input{width:100%;min-width:0;box-sizing:border-box;padding:3px 6px;border:1px solid var(--border,#cbd5e1);border-radius:4px;font-size:.82rem;background:var(--panel);color:var(--ink)}
+.sd-pins-editor .sd-pins input.sd-hw-invalid{border-color:#dc2626;box-shadow:0 0 0 1px #dc2626}
+.sd-pins-editor .sd-pin-remove button{padding:1px 7px}
+#sdPinsMessages ul{margin:0;padding-left:20px}
+
+#sdSettings .sd-card-head{justify-content:flex-start;gap:8px}
+.sd-hw-lock{margin:0 0 8px;font-size:.8rem;color:var(--muted)}
+.sd-hw-lock[hidden],.sd-status-reason[hidden]{display:none}
+#sdHw input:disabled{opacity:.6;cursor:not-allowed}
+#sdHw button:disabled{opacity:.5;cursor:not-allowed}
+.sd-status-reason{margin-left:6px;color:#dc2626;overflow-wrap:anywhere}

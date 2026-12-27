@@ -38,7 +38,7 @@ flowchart LR
 
 - **Driver packages** (read-only in the UI): `drivers/<id>/manifest.json` and `drivers/<id>/driver.c` for sensors, `controllers/<id>/manifest.json` for controls. The manifest defines the chip, default connection settings, editable connection fields, raw readings and default derived readings.
 - **User settings** (written by the UI, not in git because `data/` is ignored):
-  - `data/sensor_prefs.json`: sensor name, description, interval, enabled, order, connection overrides (`hardware`), derived readings.
+  - `data/sensor_prefs.json`: sensor name, description, interval, enabled, order, connection overrides (`hardware`), wiring record (`pins`), derived readings.
   - `data/pages.json`: dashboards (metrics, plots, layouts, detectors, top-bar order and visibility).
   - `data/controller_prefs.json`: control name, enabled, shown on Home, order.
 - `devices.json`: device registry (controls are listed here).

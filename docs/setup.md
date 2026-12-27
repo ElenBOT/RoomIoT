@@ -187,7 +187,7 @@ Full guide: [`~/dev-frontend/docs/driver-guide.md`](driver-guide.md) (how a driv
   (`POST /hub/sensors`, templates, check, test, import, conflicts, archive, build) answer 410. `/api/delete` stays blocked (POST 405, GET 403).
 * UI: Home has no sampling section any more; a sensor row opens `sensors.html?id=<id>`. `sensors.html` opens in **Basic**
   (name, interval, enabled, live readings, a derive(raw) code box with Test / Save / Reset); **Advanced** shows
-  hardware & wiring, raw-reading spec, sensord runtime, the pool document and Test read / Restart plugin / Reload sensord.
+  Hardware & Wiring (editable connection and pin records), raw-reading spec, sensord runtime, the pool document and Test read / Restart plugin / Reload sensord.
 * RAM pool moved to `/run/sensor_ctx`: systemd-logind (`RemoveIPC=yes`, Debian default) deleted every `/dev/shm` file owned by op0 whenever
   op0's last ssh session ended, so live values / ENS160 compensation vanished until the next sample. Drop-in (root, done):
   ```

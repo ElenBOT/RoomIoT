@@ -35,7 +35,54 @@ def _runtime_by_id():
 def hardware_view(eff, effs=None):
     return {"hardware": eff["hardware"], "hardware_defaults": hardware.defaults(eff["manifest"]),
             "hardware_schema": hardware.schema(eff["manifest"]),
+            "pins": eff["pins"], "pins_defaults": eff["manifest"].get("pins") or [],
             "warnings": hardware.warnings(eff, effs if effs is not None else drivers.effective_all())}
+
+
+def connection_status(eff, base, live, runtime, sensord_running):
+    """Combine the daemon's current attempt with the latest context document."""
+    st = dict(base)
+    if not eff["enabled"]:
+        st.update(status="disabled", reason="disabled")
+        st.pop("sensor_error", None)
+        return st
+
+    def disconnected(message, reason="sensor_error"):
+        st.update(status="disconnected", reason=reason, sensor_error=str(message)[:300])
+        return st
+
+    if sensord_running is False:
+        return disconnected("sensord is not running", "service_unreachable")
+    rt = runtime or {}
+    state = rt.get("state")
+    rc = rt.get("last_rc")
+    live = live or {}
+    negative = isinstance(rc, (int, float)) and not isinstance(rc, bool) and rc < 0
+    if state == "error" or negative:
+        msg = rt.get("last_msg")
+        if not msg or msg == "ok":
+            msg = live.get("error")
+        if not msg:
+            msg = "Sensor returned error code %s" % rc if negative else "Sensor plugin failed"
+        return disconnected(msg)
+    if rt and (state in ("starting", "warming") or (state == "ready" and rt.get("acquired") is False)):
+        st.update(status="starting", reason="first_reading_pending")
+        st.pop("sensor_error", None)
+        return st
+    if live.get("status") in ("error", "disconnected") or live.get("error"):
+        return disconnected(live.get("error") or "Sensor reported an error")
+    if rt and state == "off":
+        return disconnected("Sensor plugin is not running")
+    if sensord_running is True and runtime is None:
+        return disconnected("Sensor is not running in sensord")
+    if st.get("status") == "disconnected" and not st.get("sensor_error"):
+        if st.get("reason") == "stale":
+            st["sensor_error"] = "No recent reading (%s s since the last sample)" % st.get("age_s")
+        elif st.get("reason") == "service_unreachable":
+            st["sensor_error"] = "Sensor service is unreachable"
+        else:
+            st["sensor_error"] = "No reading received from the sensor"
+    return st
 
 
 def view(eff, runtime=None, sensord_running=None, now=None):
@@ -64,8 +111,8 @@ def view(eff, runtime=None, sensord_running=None, now=None):
         live = {"ts": ts, "age_s": max(0, int(now - float(ts))) if ts else None, "status": doc.get("status"),
                 "seq": doc.get("seq"), "error": doc.get("error") or None, "values": doc.get("values") or {},
                 "raw": doc.get("raw"), "pool_file": os.path.join(SB.ctx_dir(), sid + ".json")}
-    st = hubinfo.sensor_status(sid, now)
-    status = "disabled" if not eff["enabled"] else st.get("status")
+    st = connection_status(eff, hubinfo.sensor_status(sid, now), live, runtime, sensord_running)
+    status = st.get("status")
     b = SB.build_status(sid)
     out = {k: eff[k] for k in ("id", "name", "model", "vendor", "category", "color", "sampling", "enabled", "description", "order", "readings",
                                 "derived", "derived_items", "derived_py", "derived_py_default", "derived_sig",
@@ -162,6 +209,13 @@ def handle(h, path, m):
                     return h._j(400, {"ok": False, "field": "enabled",
                                       "error": "%s depends on %s (it reads %s from the shared pool) - disable %s first" %
                                       (", ".join(deps), sid, sid, ", ".join(deps))})
+            if isinstance(body, dict):
+                hw = body.get("hardware")
+                legacy_only = isinstance(hw, dict) and set(hw) == {"wiring_note"}
+                changes_connection = ("hardware" in body and not legacy_only) or "pins" in body
+                if changes_connection and drivers.effective(sid)["enabled"]:
+                    return h._j(409, {"ok": False, "field": "hardware" if "hardware" in body else "pins",
+                                      "error": "Turn off the sensor before editing hardware & wiring."})
             e = drivers.update_prefs(sid, body)
             r = _apply_sensord() if ("sampling" in body or "enabled" in body or "hardware" in body) else {}
             if "sampling" in body:
