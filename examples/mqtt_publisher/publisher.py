@@ -19,6 +19,9 @@ This example reads temperature and humidity from a local HTTP JSON endpoint
 with your own sensor code when porting to an MCU (ESP32: PubSubClient / esp-mqtt, publish the
 descriptor with retain=true in the connect callback).
 
+This file is standalone and can be copied to another machine by itself. For a reusable client,
+see clients/python/roomiot_pub.py and clients/python/example.py.
+
 Usage:
   python3 publisher.py --broker broker.example.local --sensor-id dht11 --interval 60
 """

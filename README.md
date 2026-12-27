@@ -28,6 +28,14 @@ Then open `http://<board>:8080/`. To run it as a service, see the systemd instru
 
 Runtime state (database, dashboards, sensor preferences) is created under `data/` on first start and is not part of git.
 
+## Remote MQTT nodes
+
+Other boards and MCUs can publish sensor readings over MQTT. See the
+[MQTT protocol](docs/mqtt-protocol.md) for topics and message formats, or use one of the clients:
+
+- [clients/python/](clients/python/): single-file Python publisher, standard library only.
+- [clients/arduino/RoomIoTPublisher/](clients/arduino/RoomIoTPublisher/): header-only Arduino / ESP32 library with always-on and deep-sleep examples.
+
 ## Repository layout
 
 | Path | Contents |
