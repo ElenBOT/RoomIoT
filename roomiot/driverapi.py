@@ -33,8 +33,11 @@ def _runtime_by_id():
 
 
 def hardware_view(eff, effs=None):
-    return {"hardware": eff["hardware"], "hardware_defaults": hardware.defaults(eff["manifest"]),
-            "hardware_schema": hardware.schema(eff["manifest"]),
+    m = eff["manifest"]
+    return {"hardware": eff["hardware"], "hardware_defaults": hardware.defaults(m),
+            "hardware_schema": hardware.schema(m),
+            "protocols": hardware.protocols_view(m), "protocol_order": list(hardware.PROTOCOL_ORDER),
+            "supported_transports": hardware.supported_transports(m), "driver_transport": hardware.driver_transport(m),
             "pins": eff["pins"], "pins_defaults": eff["manifest"].get("pins") or [],
             "warnings": hardware.warnings(eff, effs if effs is not None else drivers.effective_all())}
 
@@ -239,7 +242,7 @@ def handle(h, path, m):
                 changes_connection = ("hardware" in body and not legacy_only) or "pins" in body
                 if changes_connection and drivers.effective(sid)["enabled"]:
                     return h._j(409, {"ok": False, "field": "hardware" if "hardware" in body else "pins",
-                                      "error": "Turn off the sensor before editing hardware & wiring."})
+                                      "error": "Turn off the sensor before editing communication settings."})
             e = drivers.update_prefs(sid, body)
             r = _apply_sensord() if ("sampling" in body or "enabled" in body or "hardware" in body) else {}
             if "sampling" in body:

@@ -166,5 +166,44 @@ class Instances(unittest.TestCase):
         self.assertNotIn("virtual", by)
 
 
+    def test_auto_id_and_dht11_pool(self):
+        pool = {x["driver_id"]: x for x in D.driver_pool()[0]}
+        self.assertIn("dht11", pool)
+        self.assertEqual(pool["dht11"]["category"], "temp_hum")
+        self.assertFalse(pool["dht11"]["auto_instance"])
+        self.assertEqual(pool["dht11"]["transport"], "wifi")
+        self.assertEqual(pool["virtual"]["category"], "virtual")
+        self.assertNotIn("dht11", self.ids())
+        e, _ = D.create_instance({"driver_id": "dht11"})
+        self.assertEqual(e["id"], "dht11")
+        self.assertFalse(e["enabled"])
+        self.assertEqual(e["hardware"]["transport"], "wifi")
+        self.assertEqual([p["signal"] for p in e["pins"]], ["VCC", "DATA", "GND"])
+        e2, _ = D.create_instance({"driver_id": "dht11"})
+        self.assertEqual(e2["id"], "dht11_2")
+        e3, _ = D.create_instance({"driver_id": "bh1750"})
+        self.assertEqual(e3["id"], "bh1750_2")
+
+    def test_protocol_switch(self):
+        D.update_prefs("bh1750", {"enabled": False})
+        D.update_prefs("bh1750", {"hardware": {"transport": "wifi", "url": "http://sensor-host.example:8080/api/current"}})
+        hw = D.effective("bh1750")["hardware"]
+        self.assertEqual(hw["transport"], "wifi")
+        self.assertEqual(hw["url"], "http://sensor-host.example:8080/api/current")
+        self.assertNotIn("bus", hw)
+        w = driverapi.hardware_view(D.effective("bh1750"))["warnings"]
+        self.assertTrue(any("natively supports: I2C" in x for x in w), w)
+        env = H.environment(hw)
+        self.assertEqual(env["SENSOR_CFG_TRANSPORT"], "wifi")
+        with self.assertRaises(D.DriverError):
+            D.update_prefs("bh1750", {"hardware": {"url": "ftp://bad"}})
+        D.update_prefs("bh1750", {"hardware": {"transport": "i2c"}})
+        hw = D.effective("bh1750")["hardware"]
+        self.assertEqual(hw["transport"], "i2c")
+        self.assertEqual(hw["bus"], 0)
+        self.assertEqual(hw["addr"], "0x23")
+        D.update_prefs("bh1750", {"hardware": None})
+        self.assertEqual(D.effective("bh1750")["hardware"]["transport"], "i2c")
+
 if __name__ == "__main__":
     unittest.main()

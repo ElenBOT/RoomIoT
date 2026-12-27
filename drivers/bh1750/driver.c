@@ -11,6 +11,10 @@ static int bh_init(void) {
     return 0;
 }
 int startup(void) {
+    {
+        const char *tr = cfg_str("transport", "i2c");
+        if (strcmp(tr, "i2c")) return ctx_error("transport '%s' not supported by bh1750 driver", tr);
+    }
     bus = cfg_int("bus", 0);
     addr = cfg_int("addr", 0x23);
     if (bus < 0 || bus > 31) return ctx_error("invalid I2C bus (expected 0-31)");

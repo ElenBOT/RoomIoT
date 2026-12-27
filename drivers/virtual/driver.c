@@ -5,6 +5,10 @@ static double base = 25.0;
 static double amplitude = 5.0;
 static double period_s_cfg = 300.0;
 int startup(void) {
+    {
+        const char *tr = cfg_str("transport", "virtual");
+        if (strcmp(tr, "virtual")) return ctx_error("transport '%s' not supported by virtual driver", tr);
+    }
     const char *m = cfg_str("mode", "sine");
     if (strcmp(m, "sine") && strcmp(m, "random") && strcmp(m, "fixed"))
         return ctx_error("invalid mode '%s' (expected sine, random or fixed)", m);

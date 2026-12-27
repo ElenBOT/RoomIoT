@@ -14,6 +14,10 @@ static int safe_sensor_id(const char *s) {
 }
 static int fd = -1;
 int startup(void) {
+    {
+        const char *tr = cfg_str("transport", "i2c");
+        if (strcmp(tr, "i2c")) return ctx_error("transport '%s' not supported by ens160 driver", tr);
+    }
     bus = cfg_int("bus", 0);
     addr = cfg_int("addr", 0x52);
     if (bus < 0 || bus > 31) return ctx_error("invalid I2C bus (expected 0-31)");

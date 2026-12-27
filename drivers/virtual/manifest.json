@@ -4,7 +4,7 @@
   "model": "Virtual sensor",
   "vendor": "Room IoT",
   "default_name": "Virtual sensor",
-  "category": "generic",
+  "category": "virtual",
   "color": "#7c3aed",
   "summary": "Software sensor that generates a value (sine wave, random or fixed). No hardware and no wiring.",
   "auto_instance": false,

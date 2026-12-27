@@ -200,3 +200,34 @@ body[data-page="sensors"] .pe-main.pe-manager{margin:10px 0;padding:0 10px}
 .sd-color-f{display:inline-flex;align-items:center;gap:6px;font-size:0.86rem}
 .sd-color-f input[type=color]{width:36px;height:26px;padding:0;border:1px solid var(--border,#cbd5e1);border-radius:0;background:var(--panel)}
 .sd-driver-id{font-size:0.8rem;color:var(--muted,#64748b)}
+
+/* Add sensor catalog: categories on the left, driver cards on the right */
+.sd-add-box{width:min(860px,100%);max-height:min(640px,92vh)}
+.sd-cat-split{display:grid;grid-template-columns:200px minmax(0,1fr);border:1px solid var(--line);min-height:320px}
+.sd-cat-side{display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--panel)}
+.sd-cat-btn{display:flex;justify-content:space-between;align-items:center;gap:8px;font:inherit;text-align:left;cursor:pointer;width:100%;
+  background:transparent;color:inherit;border:0;border-top:1px solid var(--line);border-left:3px solid transparent;border-radius:0;padding:10px 10px}
+.sd-cat-btn:first-child{border-top:0}
+.sd-cat-btn:hover,.sd-cat-btn:focus-visible{background:var(--bg);outline:none}
+.sd-cat-btn.on{background:var(--bg);border-left-color:var(--accent)}
+.sd-cat-count{font-size:12px;color:var(--muted)}
+.sd-cat-main{padding:10px 12px;min-width:0;overflow:auto}
+.sd-cat-title{margin:0 0 8px;font-size:0.95rem}
+.sd-drv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.sd-drv-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;font:inherit;cursor:pointer;
+  border:1px solid var(--line);border-radius:0;background:var(--panel);color:var(--ink);padding:10px}
+.sd-drv-card:hover,.sd-drv-card:focus-visible{border-color:var(--accent);background:var(--bg);outline:none}
+.sd-drv-top{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%}
+.sd-drv-badge{font-size:11px;border:1px solid var(--line);padding:1px 6px;color:var(--muted);white-space:nowrap}
+.sd-drv-vendor,.sd-drv-reads{font-size:12px;color:var(--muted)}
+.sd-drv-sum{font-size:12px;color:var(--ink);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sd-drv-add{margin-top:4px;font-size:12px;font-weight:600;color:var(--accent)}
+.sd-proto-row{margin-bottom:10px;max-width:320px}
+.sd-proto-row select{padding:6px 8px;border:1px solid var(--border,#cbd5e1);border-radius:0;background:var(--panel);color:var(--ink);font-size:0.86rem;width:100%}
+#sdHw select:disabled{opacity:.6;cursor:not-allowed}
+@media (max-width:640px){
+  .sd-cat-split{grid-template-columns:1fr}
+  .sd-cat-side{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}
+  .sd-cat-btn{width:auto;border-left:0;border-bottom:3px solid transparent}
+  .sd-cat-btn.on{border-bottom-color:var(--accent)}
+}

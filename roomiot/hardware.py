@@ -13,6 +13,39 @@ from urllib.parse import quote
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 MAX_CFG = 4095
 
+# Protocols an instance can select in "2. Communication". Wired ones show the Module pin wiring table.
+PROTOCOL_ORDER = ("i2c", "spi", "uart", "gpio", "wifi", "ble", "virtual")
+PROTOCOL_LABELS = {"i2c": "I2C", "spi": "SPI", "uart": "UART", "gpio": "GPIO / 1-Wire",
+                   "wifi": "WiFi (HTTP)", "ble": "BLE", "virtual": "Virtual"}
+WIRED = ("i2c", "spi", "uart", "gpio")
+GENERIC = {
+    "i2c": {"defaults": {"bus": 0, "addr": "0x38"}, "fields": {
+        "bus": {"label": "I2C Bus", "type": "integer", "min": 0, "max": 31, "help": "Bus number 0-31 for /dev/i2c-N"},
+        "addr": {"label": "I2C Address", "type": "hex", "min": 3, "max": 119, "help": "7-bit hexadecimal address, e.g. 0x38"}}},
+    "spi": {"defaults": {"spi_bus": 0, "cs": 0, "speed_khz": 1000}, "fields": {
+        "spi_bus": {"label": "SPI Bus", "type": "integer", "min": 0, "max": 31},
+        "cs": {"label": "Chip Select / CS", "type": "integer", "min": 0, "max": 31},
+        "speed_khz": {"label": "Speed (kHz)", "type": "integer", "min": 1, "max": 100000, "optional": True}}},
+    "uart": {"defaults": {"device": "/dev/ttyS1", "baud": 9600}, "fields": {
+        "device": {"label": "Serial device", "type": "string", "max_length": 120, "pattern": "/dev/[A-Za-z0-9_./-]+", "help": "for example /dev/ttyS1"},
+        "baud": {"label": "Baud rate", "type": "integer", "min": 300, "max": 4000000}}},
+    "gpio": {"defaults": {"pin": ""}, "fields": {
+        "pin": {"label": "GPIO / 1-Wire pin", "type": "string", "max_length": 24, "pattern": "[A-Za-z0-9_.-]+", "optional": True, "help": "SoC GPIO such as PA6, or a pin number"}}},
+    "wifi": {"defaults": {"url": "", "temp_key": "temp", "hum_key": "hum", "timeout_s": 5}, "fields": {
+        "url": {"label": "Endpoint URL", "type": "string", "max_length": 300, "help": "must start with http:// or https://, for example http://host:8080/api/latest"},
+        "temp_key": {"label": "Temp key", "type": "string", "max_length": 40, "pattern": "[A-Za-z0-9_.-]+", "optional": True, "help": "JSON key of the temperature (default temp)"},
+        "hum_key": {"label": "Hum key", "type": "string", "max_length": 40, "pattern": "[A-Za-z0-9_.-]+", "optional": True, "help": "JSON key of the humidity (default hum)"},
+        "timeout_s": {"label": "Timeout (s)", "type": "integer", "min": 1, "max": 60}}},
+    "ble": {"defaults": {"address": "", "uuid": ""}, "fields": {
+        "address": {"label": "Device MAC / Address", "type": "string", "max_length": 40, "optional": True, "help": "for example AA:BB:CC:DD:EE:FF"},
+        "uuid": {"label": "Service / Char UUID", "type": "string", "max_length": 64, "optional": True}}},
+    "virtual": {"defaults": {"mode": "sine", "base": "25.0", "amplitude": "5.0", "period_s": 300}, "fields": {
+        "mode": {"label": "Mode", "type": "string", "pattern": "sine|random|fixed", "help": "sine, random or fixed"},
+        "base": {"label": "Base value", "type": "string", "pattern": "-?[0-9]+(\\.[0-9]+)?"},
+        "amplitude": {"label": "Amplitude", "type": "string", "pattern": "-?[0-9]+(\\.[0-9]+)?"},
+        "period_s": {"label": "Period (s)", "type": "integer", "min": 1, "max": 86400}}},
+}
+
 
 def defaults(m):
     if isinstance(m.get("hardware"), dict):
@@ -31,6 +64,54 @@ def schema(m):
             "bus": {"label": "I2C Bus", "type": "integer", "min": 0, "max": 31},
             "addr": {"label": "I2C Address", "type": "hex", "min": 3, "max": 119}}}
     return sc
+
+
+def driver_transport(m):
+    return defaults(m).get("transport") or m.get("protocol")
+
+
+def supported_transports(m):
+    st = m.get("supported_transports")
+    base = driver_transport(m)
+    out = [base] if base else []
+    if isinstance(st, list):
+        for t in st:
+            if isinstance(t, str) and t in PROTOCOL_ORDER and t not in out:
+                out.append(t)
+    return out
+
+
+def protocol_fields(m, transport):
+    """Field specs for one protocol: the driver's own schema when it is the driver's protocol."""
+    if transport == driver_transport(m):
+        return copy.deepcopy(schema(m).get("fields", {}))
+    return copy.deepcopy(GENERIC.get(transport, {}).get("fields", {}))
+
+
+def protocol_defaults(m, transport):
+    if transport == driver_transport(m):
+        d = defaults(m)
+        d["transport"] = transport
+        return d
+    d = {"transport": transport}
+    d.update(copy.deepcopy(GENERIC.get(transport, {}).get("defaults", {})))
+    return d
+
+
+def protocols_view(m):
+    out = {}
+    for t in PROTOCOL_ORDER:
+        out[t] = {"label": PROTOCOL_LABELS[t], "wired": t in WIRED,
+                  "defaults": protocol_defaults(m, t), "fields": protocol_fields(m, t)}
+    return out
+
+
+def check_url(v, label, Error, field):
+    if not v:
+        return v          # empty can be saved; the plugin then reports Disconnected
+    if not re.match(r"^https?://[^\s/?#]+", v) or any(c.isspace() for c in v) or v.startswith("-"):
+        raise Error("%s must start with http:// or https:// and name a host" % label, field)
+    return v
 
 
 def normalize_manifest(m, where, Error):
@@ -115,40 +196,62 @@ def validate_value(v, k, f, Error, transport):
         raise Error("%s is required" % label, field)
     if f.get("pattern") and v and not re.fullmatch(f["pattern"], v):
         raise Error("%s has an invalid format%s" % (label, (": " + f["help"]) if f.get("help") else ""), field)
+    if transport == "wifi" and k == "url":
+        check_url(v, label, Error, field)
     return v
 
 
 def apply_patch(m, current, patch, Error):
-    """Merge a partial update. hardware=null resets everything; a null field resets that field."""
+    """Merge a partial update. hardware=null resets everything; a null field resets that field.
+    "transport" selects the protocol (2. Communication); switching protocol starts from that
+    protocol's defaults and drops the previous protocol's fields."""
     if patch is None:
         return {}
     if not isinstance(patch, dict):
         raise Error("hardware must be an object, or null to reset to defaults", "hardware")
-    base = defaults(m)
-    fields = schema(m).get("fields", {})
-    out = {k: v for k, v in current.items() if k != "wiring_note"} if isinstance(current, dict) else {}
+    base_t = driver_transport(m)
+    cur = effective(m, {"hardware": current} if isinstance(current, dict) else {})
+    cur_t = cur.get("transport") or base_t
+    target = cur_t
+    if "transport" in patch:
+        v = patch["transport"]
+        if v is None:
+            target = base_t
+        elif not isinstance(v, str) or v not in PROTOCOL_ORDER:
+            raise Error("protocol must be one of %s" % ", ".join(PROTOCOL_ORDER), "hardware.transport")
+        else:
+            target = v
+    fields = protocol_fields(m, target)
+    pdefs = protocol_defaults(m, target)
+    if target == cur_t:
+        out = {k: cur[k] for k in fields if k in cur}
+    else:
+        out = {k: copy.deepcopy(pdefs[k]) for k in fields if k in pdefs}
     for k, v in patch.items():
         if k == "wiring_note":                     # removed field; ignore legacy clients
             continue
         if k == "transport":
-            if v != base.get("transport"):
-                raise Error("transport is defined by the driver and cannot be changed here", "hardware.transport")
             continue
         if k not in fields:
-            raise Error("unknown hardware field '%s' for this driver" % k, "hardware." + str(k))
+            raise Error("unknown hardware field '%s' for protocol '%s'" % (k, target), "hardware." + str(k))
         if v is None:
-            out.pop(k, None)
+            if k in pdefs:
+                out[k] = copy.deepcopy(pdefs[k])
+            else:
+                out.pop(k, None)
             continue
-        n = validate_value(v, k, fields[k], Error, base.get("transport"))
-        if n == base.get(k):
-            out.pop(k, None)
-        else:
-            out[k] = n
-    merged = dict(base)
-    merged.update(out)
+        out[k] = validate_value(v, k, fields[k], Error, target)
+    stored = {}
+    if target != base_t:
+        stored["transport"] = target
+    for k in fields:
+        if k in out and out[k] != pdefs.get(k):
+            stored[k] = out[k]
+    merged = dict(pdefs)
+    merged.update(stored)
     if len(encode(merged, m)) > MAX_CFG:
         raise Error("hardware configuration is too large", "hardware")
-    return out
+    return stored
 
 
 def effective(m, pr):
@@ -156,15 +259,21 @@ def effective(m, pr):
     ov = pr.get("hardware")
     if not isinstance(ov, dict):
         return base
-    fields = schema(m).get("fields", {})
+    base_t = driver_transport(m)
+    t = ov.get("transport", base_t)
+    if not isinstance(t, str) or t not in PROTOCOL_ORDER:
+        t = base_t
+    out = protocol_defaults(m, t)
+    out["transport"] = t
+    fields = protocol_fields(m, t)
     for k, v in ov.items():
-        if k not in fields:
+        if k == "transport" or k not in fields:
             continue
         try:
-            base[k] = validate_value(v, k, fields[k], ValueError, base.get("transport"))
+            out[k] = validate_value(v, k, fields[k], ValueError, t)
         except (ValueError, TypeError):
-            continue          # a hand-edited invalid value falls back to the driver default
-    return base
+            continue          # a hand-edited invalid value falls back to the default
+    return out
 
 
 def available_i2c():
@@ -178,11 +287,15 @@ def available_i2c():
 
 def warnings(eff, all_eff):
     hw = eff.get("hardware") or {}
-    if hw.get("transport") != "i2c":
-        return []
     m = eff["manifest"]
-    sc = schema(m)
     out = []
+    t = hw.get("transport")
+    sup = supported_transports(m)
+    if t and sup and t not in sup:
+        out.append("This driver natively supports: %s; other protocols require driver support." % ", ".join(PROTOCOL_LABELS.get(x, x) for x in sup))
+    if t != "i2c":
+        return out
+    sc = schema(m)
     bus, addr = hw.get("bus"), hw.get("addr")
     if not os.path.exists("/dev/i2c-%s" % bus):
         out.append("/dev/i2c-%s does not exist on this board. Enable the corresponding I2C overlay or choose another bus; the sensor cannot read until the bus is available." % bus)
@@ -191,7 +304,9 @@ def warnings(eff, all_eff):
     except ValueError:
         return out
     options = sc.get("addr_options") or []
-    if sc.get("addr_fixed") or sc.get("address_fixed"):
+    if driver_transport(m) != "i2c":
+        pass
+    elif sc.get("addr_fixed") or sc.get("address_fixed"):
         default = defaults(m).get("addr")
         if n != int(default, 16):
             out.append("%s has a fixed address of %s. At %s it will probably not respond." % (m["model"], default, addr))

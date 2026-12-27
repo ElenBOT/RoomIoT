@@ -94,15 +94,28 @@ function msgEl(id){ const m=el("span","hm-msg"); m.id=id; m.setAttribute("role",
 function setMsg(id, text, kind){ const m=$("#"+id); if(m){ m.textContent=text||""; m.className="hm-msg"+(kind?" hm-"+kind:""); } }
 
 /* ---------------- hardware connection settings (fields come from hardware_schema) ---------------- */
-function hwFields(d){ return (d&&d.hardware&&d.hardware_schema&&d.hardware_schema.fields)||{}; }
-function hwSnapshot(d){
+const PROTO_LABELS={i2c:"I2C", spi:"SPI", uart:"UART", gpio:"GPIO / 1-Wire", wifi:"WiFi (HTTP)", ble:"BLE", virtual:"Virtual"};
+const WIRED_PROTO=["i2c","spi","uart","gpio"];
+function savedTransport(d){ return (d&&d.hardware&&d.hardware.transport)||"i2c"; }
+function draftTransport(d){ return (DRAFT&&d&&DRAFT.id===d.id&&DRAFT.transport)||savedTransport(d); }
+function protoInfo(d, t){
+  if(d&&d.protocols&&d.protocols[t]) return d.protocols[t];
+  if(t===savedTransport(d)) return {wired:WIRED_PROTO.includes(t), defaults:d.hardware_defaults||{}, fields:(d.hardware_schema&&d.hardware_schema.fields)||{}};
+  return {wired:WIRED_PROTO.includes(t), defaults:{transport:t}, fields:{}};
+}
+function protoFields(d, t){ return protoInfo(d, t).fields||{}; }
+function protoDefaults(d, t){ return protoInfo(d, t).defaults||{}; }
+function hwFields(d){ return protoFields(d, draftTransport(d)); }
+function valuesOf(fields, src){
   const o={};
-  for(const k of Object.keys(hwFields(d))) o[k]=d.hardware[k]==null?"":String(d.hardware[k]);
+  for(const k of Object.keys(fields)) o[k]=src&&src[k]!=null?String(src[k]):"";
   return o;
 }
+function hwSnapshot(d){ return valuesOf(protoFields(d, savedTransport(d)), d.hardware); }
 function hwCheck(d, values, enabled){
   const errors={}, warnings=[], clean={}, fields=hwFields(d), sc=d.hardware_schema||{};
-  const i2c=d.hardware&&d.hardware.transport==="i2c";
+  const i2c=draftTransport(d)==="i2c";
+  const wifi=draftTransport(d)==="wifi";
   for(const [k,f] of Object.entries(fields)){
     const v=String(values[k]==null?"":values[k]).trim();
     let typ=f.type||"string", lo=f.min, hi=f.max, label=f.label||k;
@@ -124,6 +137,7 @@ function hwCheck(d, values, enabled){
       if(v.length>limit||/[\x00-\x1f\x7f]/.test(v)) errors[k]=label+" must be text of at most "+limit+" characters without control characters.";
       else if(!v&&!f.optional) errors[k]=label+" is required.";
       else if(f.pattern&&v&&!new RegExp("^(?:"+f.pattern+")$").test(v)) errors[k]=label+" has an invalid format"+(f.help?": "+f.help:"")+".";
+      else if(wifi&&k==="url"&&v&&(!/^https?:\/\/[^\s/?#]+/.test(v)||/\s/.test(v))) errors[k]=label+" must start with http:// or https:// and name a host.";
       else clean[k]=v;
     }
   }
@@ -149,6 +163,7 @@ function hwCheck(d, values, enabled){
 }
 function hwChanged(d){
   if(!d||!DRAFT||!DRAFT.hardware||!d.hardware) return false;
+  if(draftTransport(d)!==savedTransport(d)) return true;
   const a=hwCheck(d,DRAFT.hardware,DRAFT.enabled), saved=hwSnapshot(d), b=hwCheck(d,saved,d.enabled);
   return Object.keys(hwFields(d)).some(k=>{
     if(a.errors[k]||b.errors[k]) return String(DRAFT.hardware[k]).trim()!==saved[k];
@@ -156,13 +171,21 @@ function hwChanged(d){
   });
 }
 function hwPatch(d){
+  const dt=draftTransport(d), st=savedTransport(d);
   if(DRAFT.hardwareReset){
     const def=d.hardware_defaults||{};
-    if(Object.keys(hwFields(d)).every(k=>String(DRAFT.hardware[k]).trim()===String(def[k]==null?"":def[k]))) return null;
+    if(dt===(d.driver_transport||st||dt) || dt===((d.hardware_defaults||{}).transport))
+      if(Object.keys(hwFields(d)).every(k=>String(DRAFT.hardware[k]).trim()===String(def[k]==null?"":def[k]))) return null;
   }
   const c=hwCheck(d,DRAFT.hardware,DRAFT.enabled).clean, out={};
+  if(dt!==st) out.transport=dt;
+  if(dt!==st){
+    for(const k of Object.keys(c)) out[k]=c[k];
+    return out;
+  }
   const saved=hwCheck(d,hwSnapshot(d),d.enabled).clean;
   for(const k of Object.keys(c)) if(c[k]!==saved[k]) out[k]=c[k];
+  if(!Object.keys(out).length) return {};
   return out;
 }
 let HW_SERVER_ERROR=null;
@@ -179,7 +202,7 @@ function paintHardware(){
   for(const k of Object.keys(hwFields(d))){
     const inp=$("#sdHw-"+k); if(!inp) continue;
     let warn=false;
-    if(d.hardware.transport==="i2c"){
+    if(draftTransport(d)==="i2c"){
       if(k==="bus") warn=c.warnings.some(w=>w.startsWith("/dev/i2c-")||(w.startsWith("Conflict:")||w.startsWith("Same I2C")));
       if(k==="addr") warn=c.warnings.some(w=>!w.startsWith("/dev/i2c-"));
     }
@@ -196,12 +219,16 @@ function paintHardware(){
   };
   banner("sd-hw-error","Cannot save these connection settings",errors);
   if(HW_SERVER_ERROR&&HW_SERVER_ERROR.id===d.id) banner("sd-hw-error","Not saved",[HW_SERVER_ERROR.text]);
-  banner("sd-hw-warning","Check the connection — you can still save",c.warnings);
+  const warns=c.warnings.slice();
+  const sup=d.supported_transports||[];
+  if(sup.length&&!sup.includes(draftTransport(d)))
+    warns.unshift("This driver natively supports: "+sup.map(x=>PROTO_LABELS[x]||x).join(", ")+"; other protocols require driver support.");
+  banner("sd-hw-warning","Check the connection — you can still save",warns);
   paintPowerAndStatus(d);
   const pinErrors=paintPins();
   for(const id of ["sdSaveBtn","sdHwSave"]){ const s=$("#"+id); if(s) s.disabled=errors.length>0||pinErrors.length>0; }
   const locked=!!d.enabled||POWER_BUSY;
-  doc().querySelectorAll("#sdHwEditor input, #sdHwEditor button, #sdPins input, #sdPins button").forEach(x=>{
+  doc().querySelectorAll("#sdHwEditor input, #sdHwEditor select, #sdHwEditor button, #sdPins input, #sdPins button").forEach(x=>{
     if(x.id==="sdHwSave") x.disabled=locked||x.disabled;
     else if(x.id==="sdPinAdd") x.disabled=locked||DRAFT.pins.length>=40;
     else x.disabled=locked;
@@ -209,12 +236,12 @@ function paintHardware(){
   const lock=$("#sdHwLock"); if(lock) lock.hidden=!d.enabled;
   if(locked&&(hwChanged(d)||pinsChanged(d))){ const s=$("#sdSaveBtn"); if(s) s.disabled=true; }
   const overlay=$("#sdHwOverlay");
-  if(overlay&&d.hardware.transport==="i2c")
+  if(overlay&&draftTransport(d)==="i2c")
     overlay.textContent=c.clean.bus!=null?"i2c"+c.clean.bus+" (/dev/i2c-"+c.clean.bus+")":"–";
 }
 const SD_POWER_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.8 6.8a8 8 0 1 0 10.4 0"></path></svg>';
 let POWER_BUSY=false;
-const HW_LOCK_MSG="Turn off the sensor above before editing hardware & wiring.";
+const HW_LOCK_MSG="Turn off the sensor above before editing communication settings.";
 
 function failureReason(d){
   if(!d||statusOf(d)!=="disconnected") return "";
@@ -238,7 +265,7 @@ async function togglePower(){
   const d=cur(); if(!d||POWER_BUSY) return;
   const next=!d.enabled;
   if(next&&(hwChanged(d)||pinsChanged(d))){
-    setMsg("sdSaveMsg","Save or cancel the hardware & wiring changes before turning the sensor on.","bad");
+    setMsg("sdSaveMsg","Save or cancel the communication changes before turning the sensor on.","bad");
     return;
   }
   syncDraftFromForm();
@@ -275,28 +302,53 @@ async function togglePower(){
 
 function hardwareEditor(d){
   const wrap=el("div","sd-hw-editor"); wrap.id="sdHwEditor";
-  const grid=el("div","pe-grid sd-hw-grid"), sc=d.hardware_schema||{}, def=d.hardware_defaults||{};
+  const dt=draftTransport(d);
+  const order=(d.protocol_order&&d.protocol_order.length)?d.protocol_order:Object.keys(PROTO_LABELS);
+  const prow=el("div","sd-proto-row");
+  const sel=el("select"); sel.id="sdHwProtocol"; sel.setAttribute("aria-label","Protocol");
+  for(const t of order){ const o=el("option",null,PROTO_LABELS[t]||t.toUpperCase()); o.value=t; sel.appendChild(o); }
+  if(!order.includes(dt)){ const o=el("option",null,dt.toUpperCase()); o.value=dt; sel.appendChild(o); }
+  sel.value=dt;
+  sel.addEventListener("change",()=>{
+    if(POWER_BUSY||(cur()&&cur().enabled)) return;
+    if(!DRAFT.hwByTransport) DRAFT.hwByTransport={};
+    DRAFT.hwByTransport[dt]=Object.assign({},DRAFT.hardware);
+    const nt=sel.value;
+    DRAFT.transport=nt;
+    DRAFT.hardware=DRAFT.hwByTransport[nt]?Object.assign({},DRAFT.hwByTransport[nt]):valuesOf(protoFields(d,nt),protoDefaults(d,nt));
+    DRAFT.hardwareReset=false; HW_SERVER_ERROR=null;
+    renderPanel();
+  });
+  prow.appendChild(field("Protocol", sel));
+  wrap.appendChild(prow);
+
+  const grid=el("div","pe-grid sd-hw-grid"), sc=d.hardware_schema||{}, def=protoDefaults(d,dt);
   for(const [k,f] of Object.entries(hwFields(d))){
-    const inp=el("input"); inp.type="text"; inp.id="sdHw-"+k; inp.value=DRAFT.hardware[k];
+    const inp=el("input"); inp.type="text"; inp.id="sdHw-"+k; inp.value=DRAFT.hardware[k]==null?"":DRAFT.hardware[k];
     inp.autocomplete="off"; inp.spellcheck=false;
     inp.setAttribute("aria-label",f.label||k);
     inp.setAttribute("aria-describedby","sdHwMessages");
     if(f.type==="integer") inp.inputMode="numeric";
     if(f.type==="hex") inp.placeholder="0x38";
-    let hint="Default: "+String(def[k]==null?"":def[k]);
-    if(d.hardware.transport==="i2c"&&k==="bus") hint+=" · 0–31"+(DATA&&Array.isArray(DATA.available_i2c_buses)?" · available: "+(DATA.available_i2c_buses.join(", ")||"none"):"");
-    if(d.hardware.transport==="i2c"&&k==="addr"){
+    if(dt==="wifi"&&k==="url") inp.placeholder="http://host:8080/api/latest";
+    if(dt==="ble"&&k==="address") inp.placeholder="AA:BB:CC:DD:EE:FF";
+    if(dt==="uart"&&k==="device") inp.placeholder="/dev/ttyS1";
+    if(dt==="gpio"&&k==="pin") inp.placeholder="PA6";
+    let hint=def[k]==null||def[k]===""?"":("Default: "+String(def[k]));
+    if(dt==="i2c"&&k==="bus") hint+=(hint?" · ":"")+"0–31"+(DATA&&Array.isArray(DATA.available_i2c_buses)?" · available: "+(DATA.available_i2c_buses.join(", ")||"none"):"");
+    if(dt==="i2c"&&k==="addr"&&dt===savedTransport(d)){
       if(sc.addr_fixed) hint+=" · fixed for this chip";
       else if((sc.addr_options||[]).length) hint+=" · supported: "+sc.addr_options.join(", ");
     }
+    if(!hint&&f.help) hint=f.help;
     const lab=field(f.label||k,inp,hint);
     inp.addEventListener("input",()=>{ DRAFT.hardware[k]=inp.value; HW_SERVER_ERROR=null; markDirty(); });
     inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
     grid.appendChild(lab);
   }
   wrap.appendChild(grid);
-  const virtual=d.hardware&&d.hardware.transport==="virtual";
-  const pins=virtual?null:pinsEditor(d); if(pins) wrap.appendChild(pins);
+  const wired=WIRED_PROTO.includes(dt);
+  const pins=wired?pinsEditor(d):null; if(pins) wrap.appendChild(pins);
   const msgs=el("div","sd-hw-messages"); msgs.id="sdHwMessages"; msgs.setAttribute("aria-live","polite"); wrap.appendChild(msgs);
   const actions=el("div","sd-hw-actions");
   const save=el("button","sm primary","Save changes"); save.type="button"; save.id="sdHwSave"; save.onclick=()=>saveChanges();
@@ -304,12 +356,13 @@ function hardwareEditor(d){
   reset.title="Fill in the driver defaults; click Save changes to apply";
   reset.onclick=()=>{
     if(POWER_BUSY||!cur()||cur().enabled) return;
-    for(const k of Object.keys(hwFields(d))){
-      DRAFT.hardware[k]=def[k]==null?"":String(def[k]);
-      const inp=$("#sdHw-"+k); if(inp) inp.value=DRAFT.hardware[k];
-    }
-    DRAFT.pins=pinRows(pinsDefaults(d)); if(pins) pins.rerenderPins();
-    DRAFT.hardwareReset=true; HW_SERVER_ERROR=null; markDirty();
+    const base=(d.hardware_defaults||{}).transport||savedTransport(d);
+    DRAFT.transport=base;
+    DRAFT.hwByTransport={};
+    DRAFT.hardware=valuesOf(protoFields(d,base),d.hardware_defaults||{});
+    DRAFT.pins=pinRows(pinsDefaults(d));
+    DRAFT.hardwareReset=true; HW_SERVER_ERROR=null;
+    renderPanel();
   };
   const msg=msgEl("sdHwSaveMsg");
   actions.append(save,reset,msg); wrap.appendChild(actions);
@@ -379,7 +432,7 @@ function paintPins(){
 }
 function pinsEditor(d){
   const wrap=el("div","sd-pins-editor"); wrap.id="sdPins";
-  const note=el("p","sd-pins-note",d.hardware&&d.hardware.transport&&d.hardware.transport!=="i2c"
+  const note=el("p","sd-pins-note",draftTransport(d)!=="i2c"
     ?"This table records your actual wiring."
     :"I2C pin-to-bus mapping is determined by the board's hardware / Device Tree overlay; this table records your actual wiring.");
   note.id="sdHwPinNote"; wrap.appendChild(note);
@@ -424,9 +477,11 @@ function pinsEditor(d){
 
 /* ---------------- t146u: draft (Save changes / Cancel) ---------------- */
 function snapshot(d){
-  const snap={id:d.id, name:d.name||"", description:d.description||"", color:(d.color||"").toLowerCase(), enabled:!!d.enabled, interval:String(d.sampling.interval_s),
+  const snap={id:d.id, name:d.name||"", description:d.description||"", enabled:!!d.enabled, interval:String(d.sampling.interval_s),
           items:itemsOfSaved(d).map(cleanItem)};
-  if(Object.keys(hwFields(d)).length) snap.hardware=hwSnapshot(d);
+  snap.transport=savedTransport(d);
+  snap.hardware=hwSnapshot(d);
+  snap.hwByTransport={};
   snap.pins=pinRows(pinsSaved(d));
   return snap;
 }
@@ -434,7 +489,6 @@ function resetDraft(d){ DRAFT=d?snapshot(d):null; EDIT=d?{id:d.id, rows:[]}:null
 function isDirty(){
   const d=cur(); if(!d||!DRAFT||DRAFT.id!==d.id) return false;
   const b=snapshot(d);
-  if((DRAFT.color||"")!==(b.color||"")) return true;
   if(DRAFT.name.trim()!==b.name || (DRAFT.description||"").trim()!==b.description || DRAFT.enabled!==b.enabled || String(DRAFT.interval).trim()!==b.interval) return true;
   if(hwChanged(d)||pinsChanged(d)) return true;
   if(JSON.stringify(DRAFT.items.map(cleanItem))!==JSON.stringify(b.items)) return true;
@@ -494,7 +548,6 @@ async function saveChanges(){
   if(err){ setMsg("sdSaveMsg",err,"bad"); return false; }
   const b=snapshot(d), patch={};
   if(DRAFT.name.trim()!==b.name) patch.name=DRAFT.name.trim();
-  if((DRAFT.color||"")!==(b.color||"")) patch.color=DRAFT.color;
   if((DRAFT.description||"").trim()!==b.description) patch.description=(DRAFT.description||"").trim();
   if(DRAFT.enabled!==b.enabled) patch.enabled=DRAFT.enabled;
   const n=Math.round(Number(DRAFT.interval));
@@ -502,7 +555,7 @@ async function saveChanges(){
   const items=DRAFT.items.map(cleanItem);
   const itemsChanged=JSON.stringify(items)!==JSON.stringify(b.items);
   if(itemsChanged) patch.derived_items=items;
-  if(hwChanged(d)) patch.hardware=hwPatch(d);
+  if(hwChanged(d)){ const hp=hwPatch(d); if(hp===null||Object.keys(hp).length) patch.hardware=hp; }
   if(pinsChanged(d)){
     const pc=pinsCheck(DRAFT.pins).clean;
     patch.pins=pinsCanonical(DRAFT.pins)===pinsCanonical(pinRows(pinsDefaults(d)))?null:pc;
@@ -550,8 +603,8 @@ function cancelChanges(){
 const ABOUT = {
   page: [
     {h:"How sensors are found", items:[
-      "`drivers/<driver_id>/manifest.json` is the driver pool: one folder per sensor model. Each sensor in this list is an instance with its own Sensor ID, driver, name, color, hardware and wiring.",
-      "+ Add sensor creates an instance from the driver pool. It starts turned off, so you can set its wiring before turning it on.",
+      "`drivers/<driver_id>/manifest.json` is the driver pool: one folder per sensor model. Each sensor in this list is an instance with its own Sensor ID, driver, name, communication settings and wiring.",
+      "+ Add sensor opens the driver catalog. Click a driver to create an instance from the driver pool. It starts turned off, so you can set its wiring before turning it on.",
       "The manifest holds the hardware facts (chip, bus, address, pins, raw readings) and names the C plugin that reads the chip.",
       "An invalid manifest is skipped and listed as a warning at the top of this page."]},
     {h:"Writing a manifest", items:[
@@ -565,7 +618,7 @@ const ABOUT = {
       "A Python function `def derive(raw)` computes extra readings from this sensor's raw values, e.g. feels-like temperature.",
       "Derived values are stored with the same timestamp as the raw sample."]},
     {h:"This page", items:[
-      "Here you change the name, description, sampling interval and derived readings. Use the power button beside General to turn the sensor on or off. Turn it off before editing Hardware & Wiring.",
+      "Here you change the name, description, sampling interval and derived readings. Use the power button beside General to turn the sensor on or off. Turn it off before editing Communication.",
       "Changes stay a draft until you click Save changes; Cancel discards them.",
       "Delete sensor removes this sensor instance and stops it. Its driver stays in the driver pool and its history is kept; adding the same Sensor ID again restores its settings."]}
   ],
@@ -596,7 +649,11 @@ const ABOUT = {
       m.summary || null,
       "Chip, supply, dependencies and default connection settings come from `drivers/"+d.id+"/manifest.json`. Connection changes are saved as user preferences and restart this sensor without recompiling."]},
     {h:"Header pins", items:[
-      "The wiring table records your actual connections. Editing it does not change the board's pin mapping or restart the sensor."]},
+      "The wiring table records your actual connections. Editing it does not change the board's pin mapping or restart the sensor.",
+      "The wiring table is shown only for wired protocols (I2C, SPI, UART, GPIO / 1-Wire). WiFi, BLE and Virtual have no wiring."]},
+    {h:"Protocol", items:[
+      "Protocol chooses how this sensor is reached: I2C, SPI, UART, GPIO / 1-Wire, WiFi (HTTP), BLE or Virtual. A new sensor starts with its driver's default protocol and module pins.",
+      "If the protocol is not one the driver implements, the sensor reports Disconnected when turned on."]},
     {h:"Raw reading specs", items:[
       "Datasheet range, accuracy and resolution of each raw reading."]},
     {h:"Default derive(raw)", items:[
@@ -737,16 +794,29 @@ function buildSections(p, d){
   ds.addEventListener("keydown",(ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
   const dsf=el("label","pe-full","Description "); dsf.appendChild(ds);
   s1.appendChild(dsf);
-  const col=el("input"); col.id="sdColor"; col.type="color"; col.value=/^#[0-9a-fA-F]{6}$/.test(DRAFT.color||"")?DRAFT.color:"#5b6b7a";
-  col.setAttribute("aria-label","Color"); col.title="Color of this sensor instance";
-  col.addEventListener("input",()=>{ DRAFT.color=col.value; markDirty(); });
-  const colf=el("label","sd-color-f","Color "); colf.appendChild(col);
   const drv=el("span","sd-driver-id","Driver: "+(d.driver_id||d.id)); drv.id="sdDriverId";
-  const crow=el("div","sd-color-row"); crow.append(colf, drv); s1.appendChild(crow);
+  const crow=el("div","sd-color-row"); crow.append(drv); s1.appendChild(crow);
   p.appendChild(s1);
 
-  /* 2. Sampling interval */
-  const s2=card(2,"Sampling interval","sdIntervalSec", "interval", "About sampling interval", d=>ABOUT.interval(d));
+  /* 2. Communication */
+  const s4=card(2,"Communication","sdHw", "hardware", "About communication", (d,m)=>ABOUT.hardware(d,m));
+  const lock=el("p","sd-hw-lock",HW_LOCK_MSG); lock.id="sdHwLock"; lock.hidden=!d.enabled; s4.appendChild(lock);
+  const editableHw=Object.keys(hwFields(d)).length>0;
+  if(editableHw) s4.appendChild(hardwareEditor(d));
+  else s4.appendChild(pinsEditor(d));
+  let overlay=m.overlay;
+  if(editableHw&&d.hardware.transport==="i2c"){ overlay=el("span"); overlay.id="sdHwOverlay"; overlay.textContent=m.overlay||""; }
+  s4.appendChild(kvTable([["Chip",m.model+(m.vendor?" ("+m.vendor+")":"")],["Category",m.category],["Driver protocol",String(m.protocol||"").toUpperCase()],
+    ["Bus",!editableHw&&m.bus?m.bus+(m.bus_num!=null?" (bus "+m.bus_num+")":""):null],["Address",!editableHw&&m.address?m.address+(m.address_fixed?" (fixed)":""):null],["Bus speed",m.speed_khz?m.speed_khz+" kHz":null],
+    ["Device-tree overlay",overlay],["Supply",m.supply_v!=null?m.supply_v+" V":null],["Depends on",(d.depends_on||[]).join(", ")||"none"],["Used by",(d.used_by||[]).join(", ")||"none"],
+    ["Driver",d.driver_id||d.id],["Manifest","drivers/"+(d.driver_id||d.id)+"/manifest.json"]]));
+  s4.appendChild(el("h4","sd-h4","Raw reading specs"));
+  s4.appendChild(table(["Key","Label","Unit","Range","Accuracy","Resolution","Notes"], (m.readings||[]).map(r=>[r.key, r.label, r.unit||"–", r.range?r.range.join(" … "):"–", r.accuracy||"–", r.resolution||"–", r.notes||""]), "sd-spec"));
+  s4.appendChild(el("h4","sd-h4","Default derive(raw)")); const dp=el("pre","sd-json sd-mono"); dp.id="sdDefaultPy"; dp.textContent=d.derived_py_default||""; s4.appendChild(dp);
+  p.appendChild(s4);
+
+  /* 3. Sampling interval */
+  const s2=card(3,"Sampling interval","sdIntervalSec", "interval", "About sampling interval", d=>ABOUT.interval(d));
   const iv=el("input"); iv.id="sdInterval"; iv.type="number"; iv.min=d.sampling.min_s; iv.max=d.sampling.max_s; iv.step=1; iv.value=DRAFT.interval; iv.inputMode="numeric";
   iv.setAttribute("aria-label","Sampling interval in seconds");
   const SW_SVG='<svg class="sd-sw-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2.5"></path><path d="M9 2h6"></path><path d="M12 2v3"></path></svg>';
@@ -772,8 +842,8 @@ function buildSections(p, d){
   s2.appendChild(ivF);
   p.appendChild(s2);
 
-  /* 3. Readings */
-  const s3=card(3,"Readings","sdLiveSec", "readings", "About readings", d=>ABOUT.readings(d));
+  /* 4. Readings */
+  const s3=card(4,"Readings","sdLiveSec", "readings", "About readings", d=>ABOUT.readings(d));
   const hd=s3.querySelector(".sd-card-head");
   const add=el("button","sm","+ Derived"); add.type="button"; add.id="sdAddDerived"; add.title="Add a derived reading (Python def derive(raw))";
   add.onclick=()=>{
@@ -788,23 +858,6 @@ function buildSections(p, d){
   };
   hd.insertBefore(add, hd.querySelector(".sd-about"));
   const lt=el("div"); lt.id="sdLive"; s3.appendChild(lt); p.appendChild(s3);
-
-  /* 4. Hardware & Wiring */
-  const s4=card(4,"Hardware & Wiring","sdHw", "hardware", "About hardware & wiring", (d,m)=>ABOUT.hardware(d,m));
-  const lock=el("p","sd-hw-lock",HW_LOCK_MSG); lock.id="sdHwLock"; lock.hidden=!d.enabled; s4.appendChild(lock);
-  const editableHw=Object.keys(hwFields(d)).length>0;
-  if(editableHw) s4.appendChild(hardwareEditor(d));
-  else s4.appendChild(pinsEditor(d));
-  let overlay=m.overlay;
-  if(editableHw&&d.hardware.transport==="i2c"){ overlay=el("span"); overlay.id="sdHwOverlay"; overlay.textContent=m.overlay||""; }
-  s4.appendChild(kvTable([["Chip",m.model+(m.vendor?" ("+m.vendor+")":"")],["Category",m.category],["Protocol",String(m.protocol||"").toUpperCase()],
-    ["Bus",!editableHw&&m.bus?m.bus+(m.bus_num!=null?" (bus "+m.bus_num+")":""):null],["Address",!editableHw&&m.address?m.address+(m.address_fixed?" (fixed)":""):null],["Bus speed",m.speed_khz?m.speed_khz+" kHz":null],
-    ["Device-tree overlay",overlay],["Supply",m.supply_v!=null?m.supply_v+" V":null],["Depends on",(d.depends_on||[]).join(", ")||"none"],["Used by",(d.used_by||[]).join(", ")||"none"],
-    ["Driver",d.driver_id||d.id],["Manifest","drivers/"+(d.driver_id||d.id)+"/manifest.json"]]));
-  s4.appendChild(el("h4","sd-h4","Raw reading specs"));
-  s4.appendChild(table(["Key","Label","Unit","Range","Accuracy","Resolution","Notes"], (m.readings||[]).map(r=>[r.key, r.label, r.unit||"–", r.range?r.range.join(" … "):"–", r.accuracy||"–", r.resolution||"–", r.notes||""]), "sd-spec"));
-  s4.appendChild(el("h4","sd-h4","Default derive(raw)")); const dp=el("pre","sd-json sd-mono"); dp.id="sdDefaultPy"; dp.textContent=d.derived_py_default||""; s4.appendChild(dp);
-  p.appendChild(s4);
 
   /* 7. Runtime & RAM pool */
   const s6=card(5,"Runtime","sdRuntime", "runtime", "About runtime", null);
@@ -1103,71 +1156,92 @@ function refreshLive(){
   paintPowerAndStatus(d);
 }
 
-/* ---------------- Add sensor: create an instance from the Driver Pool ---------------- */
+/* ---------------- Add sensor: two-pane driver catalog (categories | drivers) ---------------- */
 const SID_RE=/^[A-Za-z_][A-Za-z0-9_]{0,38}$/;
-let POOL=null;
-function suggestId(did){
-  const used=new Set(((DATA&&DATA.drivers)||[]).map(d=>d.id));
-  if(!used.has(did)) return did;
-  for(let n=2;n<1000;n++){ const c=did+"_"+n; if(!used.has(c)) return c; }
-  return did+"_new";
+let POOL=null, ADD_CAT=null, ADD_BUSY=false;
+const CATALOG_CATS=[
+  {key:"temperature", label:"Temperature", match:["temp_hum","temperature"]},
+  {key:"light", label:"Light intensity", match:["light"]},
+  {key:"air", label:"Air quality", match:["air_quality","air"]},
+  {key:"virtual", label:"Virtual", match:["virtual","generic"]}
+];
+function catalogCategory(e){
+  const c=String(e.category||"");
+  const hit=CATALOG_CATS.find(x=>x.match.includes(c));
+  return hit?hit.key:"virtual";
 }
 function addModal(){
   let m=$("#sdAddModal"); if(m) return m;
   m=el("div","pe-modal"); m.id="sdAddModal"; m.hidden=true; m.setAttribute("role","dialog"); m.setAttribute("aria-modal","true");
+  m.setAttribute("aria-labelledby","sdAddTitle");
   const box=el("div","pe-modal-box sd-add-box");
-  const hd=el("div","pe-modal-head"); hd.appendChild(el("h3",null,"Add sensor"));
+  const hd=el("div","pe-modal-head"); const h=el("h3",null,"Add sensor"); h.id="sdAddTitle"; hd.appendChild(h);
   const x=el("button","sm pe-modal-x","×"); x.type="button"; x.setAttribute("aria-label","Close"); x.onclick=closeAdd; hd.appendChild(x);
   box.appendChild(hd);
-  const form=el("div","sd-add-form");
-  const sel=el("select"); sel.id="sdAddDriver"; sel.setAttribute("aria-label","Driver");
-  form.appendChild(field("Driver", sel));
-  const info=el("p","sd-add-info"); info.id="sdAddInfo"; form.appendChild(info);
-  const id=el("input"); id.type="text"; id.id="sdAddId"; id.autocomplete="off"; id.spellcheck=false; id.maxLength=39;
-  form.appendChild(field("Sensor ID", id, "Letters, digits and _ only; starts with a letter or _."));
-  const hint=el("p","sd-add-hint"); hint.id="sdAddHint"; form.appendChild(hint);
-  const nm=el("input"); nm.type="text"; nm.id="sdAddName"; nm.maxLength=48;
-  form.appendChild(field("Display name", nm));
-  const col=el("input"); col.type="color"; col.id="sdAddColor";
-  form.appendChild(field("Color", col));
-  box.appendChild(form);
+  const split=el("div","sd-cat-split");
+  const side=el("div","sd-cat-side"); side.id="sdCatList"; side.setAttribute("role","tablist"); side.setAttribute("aria-label","Categories");
+  const main=el("div","sd-cat-main"); main.id="sdCatDrivers";
+  split.append(side, main); box.appendChild(split);
   const foot=el("div","pe-modal-foot");
   const msg=msgEl("sdAddMsg"); foot.appendChild(msg);
   const sp=el("span","sp"); foot.appendChild(sp);
   const cancel=el("button","sm","Cancel"); cancel.type="button"; cancel.onclick=closeAdd;
-  const ok=el("button","sm primary","Add sensor"); ok.type="button"; ok.id="sdAddSubmit"; ok.onclick=submitAdd;
-  foot.append(cancel, ok); box.appendChild(foot);
+  foot.appendChild(cancel); box.appendChild(foot);
   m.appendChild(box); doc().body.appendChild(m);
   m.addEventListener("click",ev=>{ if(ev.target===m) closeAdd(); });
-  sel.addEventListener("change",()=>fillAddDriver(true));
-  id.addEventListener("input",()=>{ id.dataset.touched="1"; paintAddHint(); });
-  nm.addEventListener("input",()=>{ nm.dataset.touched="1"; });
-  col.addEventListener("input",()=>{ col.dataset.touched="1"; });
+  m.addEventListener("keydown",ev=>{ if(ev.key==="Escape") closeAdd(); });
   return m;
 }
-function poolEntry(){ const sel=$("#sdAddDriver"); return (POOL||[]).find(x=>x.driver_id===(sel&&sel.value))||null; }
-function fillAddDriver(changed){
-  const e=poolEntry(); if(!e) return;
-  const info=$("#sdAddInfo");
-  info.textContent=[e.model+(e.vendor?" ("+e.vendor+")":""), String(e.transport||"").toUpperCase(), e.summary||""].filter(Boolean).join(" · ");
-  const id=$("#sdAddId"), nm=$("#sdAddName"), col=$("#sdAddColor");
-  if(changed||!id.dataset.touched){ id.value=suggestId(e.driver_id); delete id.dataset.touched; }
-  if(changed||!nm.dataset.touched){ nm.value=e.default_name||e.model; delete nm.dataset.touched; }
-  if(changed||!col.dataset.touched){ col.value=/^#[0-9a-fA-F]{6}$/.test(e.color||"")?e.color:"#5b6b7a"; delete col.dataset.touched; }
-  paintAddHint();
+function renderCatalog(){
+  const side=$("#sdCatList"), main=$("#sdCatDrivers"); if(!side||!main) return;
+  side.textContent=""; main.textContent="";
+  if(!ADD_CAT) ADD_CAT=CATALOG_CATS[0].key;
+  for(const c of CATALOG_CATS){
+    const n=(POOL||[]).filter(e=>catalogCategory(e)===c.key).length;
+    const b=el("button","sd-cat-btn"+(c.key===ADD_CAT?" on":"")); b.type="button"; b.dataset.cat=c.key;
+    b.setAttribute("role","tab"); b.setAttribute("aria-selected",c.key===ADD_CAT?"true":"false");
+    b.appendChild(el("span","sd-cat-name",c.label));
+    b.appendChild(el("span","sd-cat-count",String(n)));
+    b.onclick=()=>{ ADD_CAT=c.key; renderCatalog(); };
+    side.appendChild(b);
+  }
+  const cat=CATALOG_CATS.find(c=>c.key===ADD_CAT);
+  main.appendChild(el("h4","sd-cat-title",cat?cat.label:""));
+  const list=(POOL||[]).filter(e=>catalogCategory(e)===ADD_CAT);
+  if(!list.length){ main.appendChild(el("p","hm-hint","No drivers in this category.")); return; }
+  const grid=el("div","sd-drv-grid");
+  for(const e of list){
+    const card=el("button","sd-drv-card"); card.type="button"; card.dataset.driver=e.driver_id;
+    card.title="Add "+e.model;
+    const top=el("div","sd-drv-top");
+    top.appendChild(el("b","sd-drv-model",e.model));
+    top.appendChild(el("span","sd-drv-badge",PROTO_LABELS[e.transport]||String(e.transport||"").toUpperCase()));
+    card.appendChild(top);
+    if(e.vendor) card.appendChild(el("span","sd-drv-vendor",e.vendor));
+    if(e.summary) card.appendChild(el("span","sd-drv-sum",e.summary));
+    const reads=(e.readings||[]).map(r=>r.label+(r.unit?" ("+r.unit+")":"")).join(", ");
+    if(reads) card.appendChild(el("span","sd-drv-reads",reads));
+    const act=el("span","sd-drv-add","+ Add"); card.appendChild(act);
+    card.onclick=()=>addFromCatalog(e.driver_id);
+    grid.appendChild(card);
+  }
+  main.appendChild(grid);
 }
-function paintAddHint(){
-  const id=$("#sdAddId"), hint=$("#sdAddHint"); if(!id||!hint) return;
-  const v=id.value.trim();
-  const used=((DATA&&DATA.drivers)||[]).some(d=>d.id===v);
-  let text="", bad=false;
-  if(!v){ text=""; }
-  else if(!SID_RE.test(v)){ text="Sensor ID: letters, digits and _ only; it must start with a letter or _."; bad=true; }
-  else if(used){ text="Sensor ID '"+v+"' already exists."; bad=true; }
-  else text="Available.";
-  hint.textContent=text; hint.className="sd-add-hint"+(bad?" bad":"");
-  id.classList.toggle("bad",bad);
-  const ok=$("#sdAddSubmit"); if(ok) ok.disabled=bad||!v;
+async function addFromCatalog(driverId){
+  if(ADD_BUSY) return;
+  ADD_BUSY=true;
+  setMsg("sdAddMsg","Adding…","info");
+  let j;
+  try{ j=await api("/hub/drivers","POST",{driver_id:driverId}); }catch(err){ j={ok:false,error:err.message}; }
+  ADD_BUSY=false;
+  if(!j||!j.ok){ setMsg("sdAddMsg","Not added: "+((j&&j.error)||"no answer"),"bad"); return; }
+  const id=j.created;
+  closeAdd();
+  SEL=id; DRAFT=null; EDIT=null; DIRTY=false; HW_SERVER_ERROR=null;
+  try{ history.replaceState(null,"","sensors.html?id="+encodeURIComponent(id)); }catch(err){}
+  if(G.RoomSensors) G.RoomSensors.load(true);
+  await load(true);
+  setMsg("sdSaveMsg","Added "+id+" (off). Rename it in General and set Communication, then turn it on with the power button beside General.","ok");
 }
 async function openAdd(){
   if(!(await confirmLeave())) return;
@@ -1177,29 +1251,12 @@ async function openAdd(){
   try{ j=await api("/hub/driver-pool"); }catch(e){ j={ok:false,error:e.message}; }
   if(!j||!j.ok){ const w=$("#sdWarn"); w.hidden=false; w.textContent="Could not load the driver pool: "+((j&&j.error)||"no answer"); return; }
   POOL=j.pool||[];
-  const sel=$("#sdAddDriver"); sel.textContent="";
-  for(const e of POOL){ const o=el("option",null,e.model+(e.vendor?" ("+e.vendor+")":"")+" · "+e.driver_id); o.value=e.driver_id; sel.appendChild(o); }
-  for(const k of ["sdAddId","sdAddName","sdAddColor"]){ const x=$("#"+k); if(x) delete x.dataset.touched; }
-  fillAddDriver(true);
-  m.hidden=false; sel.focus();
+  if(!ADD_CAT) ADD_CAT=CATALOG_CATS[0].key;
+  renderCatalog();
+  m.hidden=false;
+  const first=m.querySelector(".sd-cat-btn.on"); if(first) first.focus();
 }
 function closeAdd(){ const m=$("#sdAddModal"); if(m) m.hidden=true; }
-async function submitAdd(){
-  const e=poolEntry(); if(!e) return;
-  const id=$("#sdAddId").value.trim();
-  if(!SID_RE.test(id)){ setMsg("sdAddMsg","Check the Sensor ID.","bad"); return; }
-  const body={driver_id:e.driver_id, id:id, name:$("#sdAddName").value.trim(), color:$("#sdAddColor").value};
-  setMsg("sdAddMsg","Adding…","info");
-  let j;
-  try{ j=await api("/hub/drivers","POST",body); }catch(err){ j={ok:false,error:err.message}; }
-  if(!j||!j.ok){ setMsg("sdAddMsg","Not added: "+((j&&j.error)||"no answer"),"bad"); return; }
-  closeAdd();
-  SEL=id; DRAFT=null; EDIT=null; DIRTY=false; HW_SERVER_ERROR=null;
-  try{ history.replaceState(null,"","sensors.html?id="+encodeURIComponent(id)); }catch(err){}
-  if(G.RoomSensors) G.RoomSensors.load(true);
-  await load(true);
-  setMsg("sdSaveMsg","Added "+id+" (off). Set Hardware & Wiring, then turn it on with the power button beside General.","ok");
-}
 function installAddButton(){
   const head=doc().querySelector(".sd-side .pe-side-head"); if(!head||$("#sdAddBtn")) return;
   const b=el("button","sm sd-add-btn","+ Add sensor"); b.type="button"; b.id="sdAddBtn"; b.title="Add a sensor from the driver pool";

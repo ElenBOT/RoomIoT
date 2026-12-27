@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "id": "dht11",
+  "model": "DHT11",
+  "vendor": "Aosong (ASAIR)",
+  "default_name": "DHT11 sensor",
+  "category": "temp_hum",
+  "auto_instance": false,
+  "protocol": "wifi",
+  "supported_transports": [
+    "wifi",
+    "gpio"
+  ],
+  "hardware": {
+    "transport": "wifi",
+    "url": "http://sensor-host.example:8080/api/latest",
+    "temp_key": "temp",
+    "hum_key": "hum",
+    "timeout_s": 5
+  },
+  "hardware_schema": {
+    "fields": {
+      "url": {
+        "label": "Endpoint URL",
+        "type": "string",
+        "max_length": 300,
+        "help": "HTTP JSON endpoint of the board that reads the DHT11, for example http://host:8080/api/current"
+      },
+      "temp_key": {
+        "label": "Temp key",
+        "type": "string",
+        "max_length": 40,
+        "pattern": "[A-Za-z0-9_.-]+",
+        "optional": true,
+        "help": "JSON key of the temperature (default temp)"
+      },
+      "hum_key": {
+        "label": "Hum key",
+        "type": "string",
+        "max_length": 40,
+        "pattern": "[A-Za-z0-9_.-]+",
+        "optional": true,
+        "help": "JSON key of the humidity (default hum)"
+      },
+      "timeout_s": {
+        "label": "Timeout (s)",
+        "type": "integer",
+        "min": 1,
+        "max": 60
+      }
+    }
+  },
+  "pins": [
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "VCC",
+      "wire": "VCC of the DHT11 module (3.3-5 V)"
+    },
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "DATA",
+      "wire": "DATA of the DHT11 module (single-wire)"
+    },
+    {
+      "header_pin": null,
+      "gpio": null,
+      "signal": "GND",
+      "wire": "GND of the DHT11 module"
+    }
+  ],
+  "supply_v": 3.3,
+  "sampling": {
+    "default_s": 60,
+    "min_s": 5,
+    "max_s": 3600
+  },
+  "driver": {
+    "kind": "c_plugin",
+    "plugin_c": "drivers/dht11/driver.c",
+    "template": "dht11_wifi",
+    "align": false,
+    "libs": "",
+    "depends_on": [],
+    "pool_file": "/run/sensor_ctx/<sensor_id>.json",
+    "runs_in": "sensord"
+  },
+  "readings": [
+    {
+      "key": "temp",
+      "label": "Temperature",
+      "unit": "°C",
+      "digits": 1,
+      "range": [
+        0,
+        50
+      ],
+      "accuracy": "±2 °C",
+      "resolution": "1 °C",
+      "color": "#e0663d",
+      "notes": "Read over WiFi from the endpoint's JSON."
+    },
+    {
+      "key": "hum",
+      "label": "Humidity",
+      "unit": "%RH",
+      "digits": 1,
+      "range": [
+        20,
+        90
+      ],
+      "accuracy": "±5 %RH",
+      "resolution": "1 %RH",
+      "color": "#2f7fd1",
+      "notes": "Read over WiFi from the endpoint's JSON."
+    }
+  ],
+  "derived_py": "def derive(raw):\n    t = raw[\"temp\"]      # °C\n    rh = raw[\"hum\"]      # %RH\n    if t is None or rh is None:\n        return None\n    # water vapour pressure (hPa), Magnus form\n    e = (rh / 100.0) * 6.105 * math.exp(17.27 * t / (237.7 + t))\n    # Apparent temperature (Steadman / Australian BoM), indoor so wind = 0\n    return round(t + 0.33 * e - 4.0, 2)\n",
+  "derived_meta": {
+    "feels_like": {
+      "label": "Feels like",
+      "unit": "°C",
+      "digits": 1,
+      "color": "#0f766e"
+    }
+  },
+  "notes": [
+    "WiFi mode reads the latest JSON reading from another board over HTTP; nothing is wired to this board.",
+    "Local GPIO / 1-Wire mode is listed but not implemented by this driver yet."
+  ]
+}

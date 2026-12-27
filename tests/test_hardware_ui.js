@@ -1,4 +1,4 @@
-/* jsdom check of the combined Hardware & Wiring section.
+/* jsdom check of the combined Communication section.
    Run: NODE_PATH=... python3 tests/test_hardware.py Hardware.test_ui_jsdom
    or:  node tests/test_hardware_ui.js <payload.json> */
 const fs=require("fs"), path=require("path"), assert=require("assert");
@@ -42,7 +42,7 @@ setTimeout(()=>{console.error("UI test timed out"); process.exit(1);},10000).unr
  d.dispatchEvent(new w.Event("DOMContentLoaded")); await tick();
  const sensor=data.drivers.find(x=>x.id==="aht20");
  const defaults=JSON.parse(JSON.stringify(sensor.pins_defaults));
- assert.equal($("#sdHw h2").textContent,"4. Hardware & Wiring");
+ assert.equal($("#sdHw h2").textContent,"2. Communication");
  assert.equal($("#sdWiring"),null);
  assert(!Array.from(d.querySelectorAll("#sdPanel h2")).some(h=>/^\d+\. (Hardware|Wiring)$/.test(h.textContent)));
  assert($("#sdHw #sdHw-bus")&&$("#sdHw #sdHw-addr")&&$("#sdHw #sdPins"));
@@ -66,7 +66,7 @@ setTimeout(()=>{console.error("UI test timed out"); process.exit(1);},10000).unr
  assert(power().querySelector("svg"));
  assert.equal(power().getAttribute("aria-pressed"),"true");
  locked(true);
- assert.equal($("#sdHwLock").textContent,"Turn off the sensor above before editing hardware & wiring.");
+ assert.equal($("#sdHwLock").textContent,"Turn off the sensor above before editing communication settings.");
  $("#sdPinAdd").click(); $("#sdHwReset").click();
  assert.equal(rows().length,defaults.length);
  set("bus","0"); await save(); assert.equal(puts.length,0);
@@ -156,6 +156,43 @@ setTimeout(()=>{console.error("UI test timed out"); process.exit(1);},10000).unr
  assert.equal($("#sdPill").textContent,"Working");
  assert.equal($("#sdStatusReason").hidden,true);
 
+ // protocol switcher
+ assert.equal($("#sdHwProtocol").value,"i2c");
+ assert.deepEqual(Array.from($("#sdHwProtocol").options).map(o=>o.value),["i2c","spi","uart","gpio","wifi","ble","virtual"]);
+ assert($("#sdHwProtocol").disabled,"protocol locked while on");
+ const proto=v=>{ const s=$("#sdHwProtocol"); s.value=v; s.dispatchEvent(new w.Event("change")); };
+ await power().onclick(); await tick();
+ assert(!$("#sdHwProtocol").disabled);
+ proto("wifi"); await tick();
+ assert.equal($("#sdHwProtocol").value,"wifi");
+ assert($("#sdHw-url"),"wifi url field");
+ assert.equal($("#sdHw-bus"),null);
+ assert.equal($("#sdPins"),null,"wiring hidden for wifi");
+ assert($("#sdHwMessages").textContent.includes("natively supports: I2C"),"unsupported protocol warning");
+ input($("#sdHw-url"),"ftp://x");
+ assert($("#sdHwMessages .sd-hw-error"),"bad url rejected");
+ input($("#sdHw-url"),"http://sensor-host.example:8080/api/current");
+ assert(!$("#sdHwMessages .sd-hw-error"));
+ puts.length=0;
+ await save();
+ assert.equal(puts.length,1);
+ assert.equal(puts[0].b.hardware.transport,"wifi");
+ assert.equal(puts[0].b.hardware.url,"http://sensor-host.example:8080/api/current");
+ proto("spi"); await tick();
+ assert($("#sdHw-spi_bus")&&$("#sdHw-cs")&&$("#sdHw-speed_khz"),"spi fields");
+ assert($("#sdPins"),"wiring shown for spi");
+ proto("uart"); await tick();
+ assert($("#sdHw-device")&&$("#sdHw-baud"),"uart fields"); assert($("#sdPins"));
+ proto("gpio"); await tick();
+ assert($("#sdHw-pin"),"gpio field"); assert($("#sdPins"));
+ proto("ble"); await tick();
+ assert($("#sdHw-address")&&$("#sdHw-uuid"),"ble fields"); assert.equal($("#sdPins"),null,"wiring hidden for ble");
+ proto("virtual"); await tick();
+ assert($("#sdHw-mode"),"virtual fields"); assert.equal($("#sdPins"),null,"wiring hidden for virtual");
+ proto("i2c"); await tick();
+ assert($("#sdHw-bus")&&$("#sdPins"),"back to i2c");
+ assert.equal($("#sdHw-bus").value,"1");
+ $("#sdCancelBtn").click();
  for(const id of ["aht21","bh1750","ens160"]){
    $("#sdCancelBtn").click();
    await d.querySelector('.sd-li[data-id="'+id+'"]').onclick(); await tick();
@@ -166,6 +203,7 @@ setTimeout(()=>{console.error("UI test timed out"); process.exit(1);},10000).unr
    assert(!$("#sdHw-bus").disabled);
    if(id!=="aht21"){set("addr","0x40"); assert($("#sdHwMessages").textContent.includes("not a supported address"));}
  }
+
  assert.deepEqual(errors,[]);
  console.log("UI checks passed");
  w.close(); process.exit(0);

@@ -29,7 +29,7 @@ SCHEMA_VERSION = 1
 ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
-CATEGORIES = ("temp_hum", "light", "air_quality", "generic")
+CATEGORIES = ("temp_hum", "light", "air_quality", "generic", "virtual")
 PROTOCOLS = ("virtual", "i2c", "spi", "uart", "1wire", "gpio", "analog", "kernel", "usb", "serial", "ble", "mqtt", "wifi")
 DRIVER_KINDS = ("c_plugin",)
 DEVICE_TYPE = {"temp_hum": "temp_hum", "light": "light", "air_quality": "air", "generic": "generic"}
@@ -776,8 +776,21 @@ def remove_driver(sid):
     return "data/sensor_prefs.json (removed.%s)" % sid
 
 
+def suggest_instance_id(did, used):
+    """driver_id if unused, else driver_id_2, driver_id_3, ... (unique, valid Sensor ID)."""
+    base = did if INSTANCE_RE.match(did or "") else "sensor"
+    if base not in used:
+        return base
+    n = 2
+    while True:
+        cand = "%s_%d" % (base[:36], n)
+        if cand not in used:
+            return cand
+        n += 1
+
+
 def create_instance(body):
-    """Create a sensor instance from a pool driver: {driver_id, id, name?, color?}.
+    """Create a sensor instance from a pool driver: {driver_id, id?, name?, color?}. Without id a unique id is generated.
     New instances start powered OFF (enabled: false) so wiring can be set before the first test.
     Hardware and wiring come from the driver manifest defaults unless the same id was removed before
     (then its archived settings are restored)."""
@@ -788,11 +801,14 @@ def create_instance(body):
     ms = manifests()[0]
     if not isinstance(did, str) or did not in ms:
         raise DriverError("choose a driver from the driver pool", "driver_id")
-    if not isinstance(sid, str) or not INSTANCE_RE.match(sid):
+    auto = sid is None or (isinstance(sid, str) and not sid.strip())
+    if not auto and (not isinstance(sid, str) or not INSTANCE_RE.match(sid)):
         raise DriverError("Sensor ID: letters, digits and _ only; it must start with a letter or _ (max 39)", "id")
     with _lock:
         p = load_prefs()
         inst = instance_drivers(ms, p)
+        if auto:
+            sid = suggest_instance_id(did, set(inst))
         if sid in inst:
             raise DriverError("sensor id '%s' already exists" % sid, "id")
         if len(inst) >= MAX_INSTANCES:
@@ -837,7 +853,8 @@ def driver_pool():
         hw = hardware.defaults(m)
         out.append({"driver_id": did, "model": m["model"], "vendor": m.get("vendor", ""), "default_name": m["default_name"],
                     "category": m["category"], "color": m.get("color") or "#5b6b7a", "summary": m.get("summary", ""),
-                    "transport": hw.get("transport") or m.get("protocol"), "auto_instance": m.get("auto_instance", True) is not False,
+                    "transport": hw.get("transport") or m.get("protocol"), "supported_transports": hardware.supported_transports(m),
+                    "auto_instance": m.get("auto_instance", True) is not False,
                     "hardware": hw, "pins": m.get("pins") or [],
                     "readings": [{"key": r["key"], "label": r.get("label") or r["key"], "unit": r.get("unit", "")} for r in m["readings"]],
                     "instances": sorted(s for s, d in inst.items() if d == did)})

@@ -1,4 +1,4 @@
-/* jsdom check of + Add sensor, instance color, driver label and the Module pin column.
+/* jsdom check of the two-pane + Add sensor catalog, no color picker, driver label and the Module pin column.
    Run: NODE_PATH=<dir with jsdom> node tests/test_instances_ui.js <payload.json> <pool.json> */
 const fs=require("fs"), path=require("path"), assert=require("assert");
 const {JSDOM,VirtualConsole}=require("jsdom");
@@ -11,16 +11,32 @@ const dom=new JSDOM(fs.readFileSync(path.join(root,"static/sensors.html"),"utf8"
   {url:"http://localhost/sensors.html?id=bh1750",runScripts:"outside-only",virtualConsole:vc});
 const w=dom.window, d=w.document;
 const resp=(code,j)=>({ok:code<400,status:code,json:async()=>j});
+let autoN=0;
 w.fetch=async(url,opt={})=>{
   const method=opt.method||"GET";
   if(url.startsWith("/hub/driver-pool")) return resp(200,pool);
   if(url==="/hub/drivers"&&method==="POST"){
     const b=JSON.parse(opt.body); posts.push(b);
     const drv=data.drivers.find(x=>x.id===b.driver_id)||data.drivers.find(x=>x.driver_id===b.driver_id);
-    const inst=JSON.parse(JSON.stringify(drv));
-    Object.assign(inst,{id:b.id,driver_id:b.driver_id,name:b.name||drv.name,color:b.color||drv.color,enabled:false,status:"disabled"});
+    let inst;
+    if(drv) inst=JSON.parse(JSON.stringify(drv));
+    else {
+      inst=JSON.parse(JSON.stringify(data.drivers[0]));
+      Object.assign(inst,{driver_id:b.driver_id, model:b.driver_id.toUpperCase(), pins:[], pins_defaults:[],
+        hardware:{transport:"wifi",url:"http://sensor-host.example:8080/api/latest",temp_key:"temp",hum_key:"hum",timeout_s:5},
+        hardware_defaults:{transport:"wifi",url:"http://sensor-host.example:8080/api/latest",temp_key:"temp",hum_key:"hum",timeout_s:5},
+        supported_transports:["wifi","gpio"], driver_transport:"wifi", warnings:[]});
+    }
+    let id=b.id;
+    if(!id){
+      const used=new Set(data.drivers.map(x=>x.id));
+      id=b.driver_id;
+      if(used.has(id)){ let n=2; while(used.has(b.driver_id+"_"+n)) n++; id=b.driver_id+"_"+n; }
+    }
+    Object.assign(inst,{id,driver_id:b.driver_id,enabled:false,status:"disabled"});
     data.drivers.push(inst);
-    return resp(201,{ok:true,created:b.id});
+    autoN++;
+    return resp(201,{ok:true,created:id});
   }
   if(method==="PUT"){ puts.push({url,b:JSON.parse(opt.body)}); return resp(200,{ok:true,sensord:{reloaded:true}}); }
   if(url.startsWith("/hub/drivers")) return resp(200,data);
@@ -36,47 +52,48 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const $=s=>d.querySelector(s);
   assert.ok($("#sdAddBtn"), "add button");
   assert.strictEqual($("#sdAddBtn").textContent,"+ Add sensor");
+  assert.strictEqual($("#sdColor"), null, "no color picker in General");
+  assert.strictEqual(d.querySelector('input[type="color"]'), null, "no color input anywhere");
+  assert.ok($("#sdDriverId").textContent.includes("bh1750"), "driver label");
+  assert.strictEqual($("#sdHw h2").textContent, "2. Communication");
+
+  $("#sdAddBtn").click(); await wait(200);
+  assert.ok(!$("#sdAddModal").hidden, "catalog open");
+  assert.strictEqual($("#sdAddId"), null, "no upfront Sensor ID form");
+  assert.strictEqual($("#sdAddName"), null, "no upfront name form");
+  assert.strictEqual($("#sdAddColor"), null, "no color in add catalog");
+  const cats=[...d.querySelectorAll("#sdCatList .sd-cat-btn .sd-cat-name")].map(x=>x.textContent);
+  assert.deepStrictEqual(cats, ["Temperature","Light intensity","Air quality","Virtual"]);
+  const models=()=>[...d.querySelectorAll("#sdCatDrivers .sd-drv-card")].map(x=>x.dataset.driver);
+  assert.deepStrictEqual(models(), ["aht20","aht21","dht11"], "temperature drivers "+models());
+  const clickCat=k=>d.querySelector('#sdCatList .sd-cat-btn[data-cat="'+k+'"]').click();
+  clickCat("light"); assert.deepStrictEqual(models(), ["bh1750"]);
+  clickCat("air"); assert.deepStrictEqual(models(), ["ens160"]);
+  clickCat("virtual"); assert.deepStrictEqual(models(), ["virtual"]);
+  clickCat("temperature");
+  const dht=d.querySelector('.sd-drv-card[data-driver="dht11"]');
+  assert.ok(dht.textContent.includes("DHT11"));
+  assert.ok(dht.querySelector(".sd-drv-badge").textContent.includes("WiFi"), "default protocol badge");
+  dht.click(); await wait(300);
+  assert.deepStrictEqual(posts, [{driver_id:"dht11"}], "creates with driver only, no id/name/color");
+  assert.ok($("#sdAddModal").hidden, "catalog closed");
+  assert.strictEqual($("#sdPanel").dataset.id, "dht11", "new instance selected");
+  assert.ok($("#sdPowerBtn") && !$("#sdPowerBtn").classList.contains("is-on"), "starts off");
+  assert.strictEqual($("#sdHwProtocol").value, "wifi");
+  assert.ok($("#sdHw-url"), "wifi endpoint field");
+  assert.strictEqual($("#sdPins"), null, "no wiring table for wifi");
+  assert.ok(!$("#sdHw-url").disabled, "communication editable while off");
+
+  // second click on an existing driver gets the next id from the mock (bh1750 -> bh1750_2)
+  $("#sdAddBtn").click(); await wait(200);
+  clickCat("light");
+  d.querySelector('.sd-drv-card[data-driver="bh1750"]').click(); await wait(300);
+  assert.strictEqual($("#sdPanel").dataset.id, "bh1750_2");
+  assert.strictEqual($("#sdHwProtocol").value, "i2c");
   const heads=[...d.querySelectorAll("#sdPins th")].map(x=>x.textContent);
   assert.ok(heads.includes("Module pin"), "Module pin header: "+heads.join("|"));
-  assert.ok(!heads.includes("Signal"), "Signal header gone");
-  assert.ok($("#sdColor"), "color input");
-  assert.ok($("#sdDriverId").textContent.includes("bh1750"), "driver label");
-  $("#sdAddBtn").click(); await wait(200);
-  assert.ok(!$("#sdAddModal").hidden, "modal open");
-  const opts=[...$("#sdAddDriver").options].map(o=>o.value);
-  assert.ok(opts.includes("virtual")&&opts.includes("bh1750"), "pool options "+opts);
-  $("#sdAddDriver").value="bh1750"; $("#sdAddDriver").dispatchEvent(new w.Event("change"));
-  assert.strictEqual($("#sdAddId").value,"bh1750_2", "suggested id");
-  $("#sdAddId").value="1bad"; $("#sdAddId").dispatchEvent(new w.Event("input"));
-  assert.ok($("#sdAddSubmit").disabled, "invalid id disables submit");
-  $("#sdAddId").value="bh1750"; $("#sdAddId").dispatchEvent(new w.Event("input"));
-  assert.ok($("#sdAddSubmit").disabled, "duplicate id disables submit");
-  $("#sdAddId").value="bh1750_test"; $("#sdAddId").dispatchEvent(new w.Event("input"));
-  assert.ok(!$("#sdAddSubmit").disabled);
-  $("#sdAddColor").value="#ff0000";
-  await $("#sdAddSubmit").onclick(); await wait(300);
-  assert.deepStrictEqual(posts,[{driver_id:"bh1750",id:"bh1750_test",name:$("#sdAddName")?posts[0].name:"",color:"#ff0000"}]);
-  assert.ok($("#sdAddModal").hidden, "modal closed");
-  assert.strictEqual($("#sdPanel").dataset.id,"bh1750_test", "new instance selected");
-  assert.ok($("#sdDriverId").textContent.includes("bh1750"));
-  assert.ok(d.querySelector(".sd-model").textContent.includes("driver bh1750"), "subtitle shows driver");
-  assert.ok($("#sdPowerBtn") && !$("#sdPowerBtn").classList.contains("is-on"), "starts off");
-  assert.ok(!$("#sdHw-addr").disabled, "hardware editable while off");
-  $("#sdColor").value="#00ff00"; $("#sdColor").dispatchEvent(new w.Event("input"));
-  await $("#sdSaveBtn").onclick(); await wait(300);
-  assert.ok(puts.some(p=>p.url.includes("/bh1750_test/prefs")&&p.b.color==="#00ff00"), "color saved "+JSON.stringify(puts));
-  // virtual instance hides the wiring table
-  const v=JSON.parse(JSON.stringify(data.drivers[0]));
-  Object.assign(v,{id:"virtual_a",driver_id:"virtual",enabled:false,status:"disabled",pins:[],pins_defaults:[],
-    hardware:{transport:"virtual",mode:"sine",base:"25.0",amplitude:"5.0",period_s:300},
-    hardware_defaults:{transport:"virtual",mode:"sine",base:"25.0",amplitude:"5.0",period_s:300},
-    hardware_schema:{fields:{mode:{label:"Mode",type:"string"},base:{label:"Base value",type:"string"}}},warnings:[]});
-  data.drivers.push(v);
-  d.querySelector('.sd-li[data-id="virtual_a"]') || null;
-  $("#sdAddBtn"); // noop
-  const li=[...d.querySelectorAll(".sd-li")];
-  // reload list by triggering periodic? call through selecting via URL not possible; reload page data
-  w.eval("void 0");
+  assert.ok($("#sdPins"), "wiring shown for i2c");
+
   assert.deepStrictEqual(errors.filter(e=>!e.includes("matchMedia")), [], "js errors");
   console.log("OK instances ui");
   process.exit(0);
