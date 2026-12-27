@@ -836,15 +836,6 @@ function buildSections(p, d){
   const editableHw=Object.keys(hwFields(d)).length>0;
   if(editableHw) s4.appendChild(hardwareEditor(d));
   else s4.appendChild(pinsEditor(d));
-  let overlay=m.overlay;
-  if(editableHw&&d.hardware.transport==="i2c"){ overlay=el("span"); overlay.id="sdHwOverlay"; overlay.textContent=m.overlay||""; }
-  s4.appendChild(kvTable([["Chip",m.model+(m.vendor?" ("+m.vendor+")":"")],["Category",m.category],["Driver protocol",String(m.protocol||"").toUpperCase()],
-    ["Bus",!editableHw&&m.bus?m.bus+(m.bus_num!=null?" (bus "+m.bus_num+")":""):null],["Address",!editableHw&&m.address?m.address+(m.address_fixed?" (fixed)":""):null],["Bus speed",m.speed_khz?m.speed_khz+" kHz":null],
-    ["Device-tree overlay",overlay],["Supply",m.supply_v!=null?m.supply_v+" V":null],["Depends on",(d.depends_on||[]).join(", ")||"none"],["Used by",(d.used_by||[]).join(", ")||"none"],
-    ["Driver",d.driver_id||d.id],["Manifest","drivers/"+(d.driver_id||d.id)+"/manifest.json"]]));
-  s4.appendChild(el("h4","sd-h4","Raw reading specs"));
-  s4.appendChild(table(["Key","Label","Unit","Range","Accuracy","Resolution","Notes"], (m.readings||[]).map(r=>[r.key, r.label, r.unit||"–", r.range?r.range.join(" … "):"–", r.accuracy||"–", r.resolution||"–", r.notes||""]), "sd-spec"));
-  s4.appendChild(el("h4","sd-h4","Default derive(raw)")); const dp=el("pre","sd-json sd-mono"); dp.id="sdDefaultPy"; dp.textContent=d.derived_py_default||""; s4.appendChild(dp);
   p.appendChild(s4);
 
   /* 3. Sampling: Sampling interval, Offline timeout, Last interval (same three rows for every protocol) */
@@ -929,8 +920,20 @@ function buildSections(p, d){
   hd.insertBefore(add, hd.querySelector(".sd-about"));
   const lt=el("div"); lt.id="sdLive"; s3.appendChild(lt); p.appendChild(s3);
 
-  /* 7. Runtime & RAM pool */
-  const s6=card(5,"Runtime","sdRuntime", "runtime", "About runtime", null);
+  /* 5. Specifications */
+  const s5=card(5,"Specifications","sdSpecs", null);
+  let overlay=m.overlay;
+  if(editableHw&&d.hardware.transport==="i2c"){ overlay=el("span"); overlay.id="sdHwOverlay"; overlay.textContent=m.overlay||""; }
+  s5.appendChild(kvTable([["Chip",m.model+(m.vendor?" ("+m.vendor+")":"")],["Category",m.category],["Driver protocol",String(m.protocol||"").toUpperCase()],
+    ["Bus",!editableHw&&m.bus?m.bus+(m.bus_num!=null?" (bus "+m.bus_num+")":""):null],["Address",!editableHw&&m.address?m.address+(m.address_fixed?" (fixed)":""):null],["Bus speed",m.speed_khz?m.speed_khz+" kHz":null],
+    ["Device-tree overlay",overlay],["Supply",m.supply_v!=null?m.supply_v+" V":null],["Depends on",(d.depends_on||[]).join(", ")||"none"],["Used by",(d.used_by||[]).join(", ")||"none"],
+    ["Driver",d.driver_id||d.id],["Manifest","drivers/"+(d.driver_id||d.id)+"/manifest.json"]]));
+  s5.appendChild(el("h4","sd-h4","Raw reading specs"));
+  s5.appendChild(table(["Key","Label","Unit","Range","Accuracy","Resolution","Notes"], (m.readings||[]).map(r=>[r.key, r.label, r.unit||"–", r.range?r.range.join(" … "):"–", r.accuracy||"–", r.resolution||"–", r.notes||""]), "sd-spec"));
+  p.appendChild(s5);
+
+  /* 6. Runtime */
+  const s6=card(6,"Runtime","sdRuntime", "runtime", "About runtime", null);
   const rt=el("div"); rt.id="sdRt"; s6.appendChild(rt);
   const f=el("div","hm-foot");
   const tr=el("button","sm","Test read"); tr.type="button"; tr.id="sdTestRead"; tr.title="Test read (acquire now)";
@@ -944,7 +947,7 @@ function buildSections(p, d){
   p.appendChild(s6);
 
   /* 7. RAM pool */
-  const s7=card(6,"RAM pool","sdPool", "pool", "About RAM pool", d=>ABOUT.pool(d));
+  const s7=card(7,"RAM pool","sdPool", "pool", "About RAM pool", d=>ABOUT.pool(d));
   const pb=el("div"); pb.id="sdPoolBody"; s7.appendChild(pb);
   p.appendChild(s7);
 }
