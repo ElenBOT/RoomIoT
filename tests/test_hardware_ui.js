@@ -57,8 +57,10 @@ setTimeout(()=>{console.error("UI test timed out"); process.exit(1);},10000).unr
  const controls=()=>Array.from(d.querySelectorAll("#sdHwEditor input, #sdHwEditor button"));
  const locked=expected=>{
    assert(controls().length>0);
-   for(const c of controls()) assert.equal(c.disabled,expected,c.id||c.dataset.pin||c.textContent);
-   assert.equal($("#sdHwLock").hidden,!expected);
+   for(const c of controls()) if(c.id!=="sdHwCancel") assert.equal(c.disabled,expected,c.id||c.dataset.pin||c.textContent);
+   if(expected) assert.equal($("#sdHwCancel").disabled,true,"Cancel disabled while on");
+   assert.equal($("#sdHw").classList.contains("sd-sec-locked"),expected,"locked heading class");
+   assert.equal($("#sdHwLock"),null,"no lock warning text");
  };
  const power=()=>$("#sdSettings .sd-card-head #sdPowerBtn");
  assert(power());
@@ -66,7 +68,6 @@ setTimeout(()=>{console.error("UI test timed out"); process.exit(1);},10000).unr
  assert(power().querySelector("svg"));
  assert.equal(power().getAttribute("aria-pressed"),"true");
  locked(true);
- assert.equal($("#sdHwLock").textContent,"Turn off the sensor above before editing communication settings.");
  $("#sdPinAdd").click(); $("#sdHwReset").click();
  assert.equal(rows().length,defaults.length);
  set("bus","0"); await save(); assert.equal(puts.length,0);
@@ -170,7 +171,7 @@ setTimeout(()=>{console.error("UI test timed out"); process.exit(1);},10000).unr
  assert.equal($("#sdHw-bus"),null);
  assert.equal($("#sdPins"),null,"wiring hidden for mqtt");
  assert(!$("#sdHwMessages").textContent.includes("natively supports"),"mqtt supported by every driver");
- assert($("#sdMqttPayload").textContent.includes('"temp"'),"payload preview");
+ assert.equal($("#sdMqttPayload"),null,"no payload preview");
  input($("#sdHw-topic"),"bad/+/topic");
  assert($("#sdHwMessages .sd-hw-error"),"wildcard topic rejected");
  input($("#sdHw-topic"),"roomiot/sensors/aht20");

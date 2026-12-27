@@ -247,3 +247,14 @@ body[data-page="sensors"] .pe-main.pe-manager{margin:10px 0;padding:0 10px}
 .sd-smp input.sd-ro{opacity:.75;cursor:default}
 .sd-smp .sd-iv-est{margin-left:8px}
 @media(max-width:520px){.sd-smp-row{grid-template-columns:minmax(0,1fr);gap:2px}}
+
+/* Sensor ID rename, locked Communication heading, Sampling alignment, Readings actions, remote Test read */
+#sdHw.sd-sec-locked > .sd-card-head h2{color:var(--muted,#94a3b8);opacity:.7}
+.sd-smp{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:12px;row-gap:8px}
+.sd-smp-row{display:contents}
+.sd-smp-l{align-self:center}
+.sd-smp-foot{display:flex;justify-content:flex-end;margin-top:8px}
+.sd-smp-foot .sd-iv-est{margin-left:0;text-align:right}
+.sd-readings-actions{margin-top:10px}
+#sdTestRead.sd-remote-off,#sdTestRead:disabled{opacity:.5;color:var(--muted,#94a3b8);cursor:not-allowed;filter:grayscale(1)}
+@media(max-width:520px){.sd-smp{grid-template-columns:minmax(0,1fr);row-gap:2px}.sd-smp-row{display:contents}.sd-smp-c{margin-bottom:6px}}

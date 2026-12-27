@@ -228,12 +228,13 @@ function paintHardware(){
   const pinErrors=paintPins();
   for(const id of ["sdSaveBtn","sdHwSave"]){ const s=$("#"+id); if(s) s.disabled=errors.length>0||pinErrors.length>0; }
   const locked=!!d.enabled||POWER_BUSY;
-  doc().querySelectorAll("#sdHwEditor input, #sdHwEditor select, #sdHwEditor button, #sdPins input, #sdPins button").forEach(x=>{
+  doc().querySelectorAll("#sdHwEditor input, #sdHwEditor select, #sdHwEditor button, #sdPins input, #sdPins button, #sdHw .sd-hw-actions button").forEach(x=>{
     if(x.id==="sdHwSave") x.disabled=locked||x.disabled;
+    else if(x.id==="sdHwCancel") x.disabled=locked||!(hwChanged(d)||pinsChanged(d));
     else if(x.id==="sdPinAdd") x.disabled=locked||DRAFT.pins.length>=40;
     else x.disabled=locked;
   });
-  const lock=$("#sdHwLock"); if(lock) lock.hidden=!d.enabled;
+  const hwSec=$("#sdHw"); if(hwSec) hwSec.classList.toggle("sd-sec-locked", !!d.enabled);
   if(locked&&(hwChanged(d)||pinsChanged(d))){ const s=$("#sdSaveBtn"); if(s) s.disabled=true; }
   const overlay=$("#sdHwOverlay");
   if(overlay&&draftTransport(d)==="i2c")
@@ -241,6 +242,7 @@ function paintHardware(){
 }
 const SD_POWER_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.8 6.8a8 8 0 1 0 10.4 0"></path></svg>';
 let POWER_BUSY=false;
+const SENSOR_ID_RE=/^[A-Za-z_][A-Za-z0-9_]*$/;
 const HW_LOCK_MSG="Turn off the sensor above before editing communication settings.";
 
 function failureReason(d){
@@ -300,28 +302,10 @@ async function togglePower(){
   }
 }
 
-function expectedPayload(d){
-  const ex={temp:21.5, hum:50.0, lux:120.0, aqi:2, tvoc:110, eco2:560, validity:0, value:25.0};
-  const o={};
-  for(const r of d.readings||[]) o[r.key]=ex[r.key]!=null?ex[r.key]:1.0;
-  return JSON.stringify(o);
+function withoutDefaultWording(text){
+  /* 2. Communication shows no "default ..." helper text */
+  return String(text||"").replace(/\s*\(\s*default\b[^)]*\)/ig,"").replace(/\bdefault\s+/ig,"").trim();
 }
-function mqttPreview(d){
-  const box=el("div","sd-mqtt-preview"); box.id="sdMqttPreview";
-  const pl=el("p","sd-mqtt-line"); pl.id="sdMqttPayload";
-  pl.appendChild(el("span","sd-mqtt-k","Payload: "));
-  const code=el("code","sd-mono",expectedPayload(d)); pl.appendChild(code);
-  box.appendChild(pl);
-  const si=d.sampling_info||{}, meta=savedTransport(d)==="mqtt"?si.meta:null;
-  if(meta){
-    const bits=[];
-    if(meta.node) bits.push("Node: "+meta.node);
-    if(meta.sampling_interval_s!=null) bits.push("reported interval: "+meta.sampling_interval_s+" s");
-    if(bits.length){ const n=el("p","sd-mqtt-line sd-mqtt-node",bits.join(" · ")); n.id="sdMqttNode"; box.appendChild(n); }
-  }
-  return box;
-}
-
 function hardwareEditor(d){
   const wrap=el("div","sd-hw-editor"); wrap.id="sdHwEditor";
   const dt=draftTransport(d);
@@ -355,27 +339,27 @@ function hardwareEditor(d){
     if(dt==="mqtt"&&k==="topic"){ inp.placeholder="roomiot/sensors/"+d.id; if(!inp.value) inp.value="roomiot/sensors/"+d.id; }
     if(dt==="uart"&&k==="device") inp.placeholder="/dev/ttyS1";
     if(dt==="gpio"&&k==="pin") inp.placeholder="PA6";
-    let hint=def[k]==null||def[k]===""?"":("Default: "+String(def[k]));
+    let hint="";
     if(dt==="i2c"&&k==="bus") hint+=(hint?" · ":"")+"0–31"+(DATA&&Array.isArray(DATA.available_i2c_buses)?" · available: "+(DATA.available_i2c_buses.join(", ")||"none"):"");
     if(dt==="i2c"&&k==="addr"&&dt===savedTransport(d)){
       if(sc.addr_fixed) hint+=" · fixed for this chip";
       else if((sc.addr_options||[]).length) hint+=" · supported: "+sc.addr_options.join(", ");
     }
-    if(!hint&&f.help) hint=f.help;
+    if(!hint&&f.help) hint=withoutDefaultWording(f.help);
+    hint=hint.replace(/^(\s*·\s*)+/,"").trim();
     const lab=field(f.label||k,inp,hint);
     inp.addEventListener("input",()=>{ DRAFT.hardware[k]=inp.value; HW_SERVER_ERROR=null; markDirty(); });
     inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
     grid.appendChild(lab);
   }
   wrap.appendChild(grid);
-  if(dt==="mqtt") wrap.appendChild(mqttPreview(d));
   const wired=WIRED_PROTO.includes(dt);
   const pins=wired?pinsEditor(d):null; if(pins) wrap.appendChild(pins);
   const msgs=el("div","sd-hw-messages"); msgs.id="sdHwMessages"; msgs.setAttribute("aria-live","polite"); wrap.appendChild(msgs);
   const actions=el("div","sd-hw-actions");
   const save=el("button","sm primary","Save changes"); save.type="button"; save.id="sdHwSave"; save.onclick=()=>saveChanges();
-  const reset=el("button","sm","Reset to default"); reset.type="button"; reset.id="sdHwReset";
-  reset.title="Fill in the driver defaults; click Save changes to apply";
+  const reset=el("button","sm","Reset"); reset.type="button"; reset.id="sdHwReset";
+  reset.title="Fill in the driver connection settings; click Save changes to apply";
   reset.onclick=()=>{
     if(POWER_BUSY||!cur()||cur().enabled) return;
     const base=(d.hardware_defaults||{}).transport||savedTransport(d);
@@ -386,8 +370,10 @@ function hardwareEditor(d){
     DRAFT.hardwareReset=true; HW_SERVER_ERROR=null;
     renderPanel();
   };
+  const cancel=el("button","sm","Cancel"); cancel.type="button"; cancel.id="sdHwCancel";
+  cancel.title="Discard unsaved communication changes"; cancel.onclick=cancelCommunication;
   const msg=msgEl("sdHwSaveMsg");
-  actions.append(save,reset,msg); wrap.appendChild(actions);
+  actions.append(save,reset,cancel,msg); wrap.appendChild(actions);
   return wrap;
 }
 
@@ -499,7 +485,7 @@ function pinsEditor(d){
 
 /* ---------------- t146u: draft (Save changes / Cancel) ---------------- */
 function snapshot(d){
-  const snap={id:d.id, name:d.name||"", description:d.description||"", enabled:!!d.enabled, interval:String(d.sampling.interval_s),
+  const snap={id:d.id, sensorId:d.id, name:d.name||"", description:d.description||"", enabled:!!d.enabled, interval:String(d.sampling.interval_s),
           timeout:String((d.sampling_info&&d.sampling_info.timeout_s!=null)?d.sampling_info.timeout_s:""),
           items:itemsOfSaved(d).map(cleanItem)};
   snap.transport=savedTransport(d);
@@ -512,6 +498,7 @@ function resetDraft(d){ DRAFT=d?snapshot(d):null; EDIT=d?{id:d.id, rows:[]}:null
 function isDirty(){
   const d=cur(); if(!d||!DRAFT||DRAFT.id!==d.id) return false;
   const b=snapshot(d);
+  if(DRAFT.sensorId!=null&&DRAFT.sensorId.trim()!==d.id) return true;
   if(DRAFT.name.trim()!==b.name || (DRAFT.description||"").trim()!==b.description || DRAFT.enabled!==b.enabled || String(DRAFT.interval).trim()!==b.interval) return true;
   if(savedTransport(d)==="mqtt"&&DRAFT.timeout!=null&&String(DRAFT.timeout).trim()!==b.timeout) return true;
   if(hwChanged(d)||pinsChanged(d)) return true;
@@ -526,14 +513,16 @@ function markDirty(){
   const s=$("#sdSaveBtn"), c=$("#sdCancelBtn");
   if(s) s.classList.toggle("sd-has-changes", on);
   if(c) c.disabled=false;
+  paintReadingsActions();
   const m=$("#sdSaveMsg");
   if(m && on && !m.classList.contains("hm-bad")) setMsg("sdSaveMsg","Unsaved changes","info");
   if(m && !on && m.textContent==="Unsaved changes") setMsg("sdSaveMsg","","");
 }
 function syncDraftFromForm(){
   if(!DRAFT) return;
-  const nm=$("#sdName"), ds=$("#sdDesc"), iv=$("#sdInterval"), to=$("#sdTimeout");
+  const nm=$("#sdName"), ds=$("#sdDesc"), iv=$("#sdInterval"), to=$("#sdTimeout"), si=$("#sdId");
   if(nm) DRAFT.name=nm.value;
+  if(si&&!si.readOnly) DRAFT.sensorId=si.value;
   if(ds) DRAFT.description=ds.value;
   if(iv&&!iv.readOnly) DRAFT.interval=iv.value;
   if(to&&!to.readOnly) DRAFT.timeout=to.value;
@@ -546,6 +535,11 @@ function validateDraft(d){
   if(savedTransport(d)==="mqtt"&&DRAFT.timeout!=null){
     const t=Number(DRAFT.timeout);
     if(String(DRAFT.timeout).trim()===""||!Number.isInteger(t)||t<5||t>86400) return "Offline timeout must be a whole number of seconds from 5 to 86400";
+  }
+  const nid=DRAFT.sensorId!=null?DRAFT.sensorId.trim():d.id;
+  if(nid!==d.id){
+    if(!SENSOR_ID_RE.test(nid)||nid.length>39) return "Sensor ID: letters, digits and _ only; it must start with a letter or _ (max 39)";
+    if(DATA&&(DATA.drivers||[]).some(x=>x.id===nid)) return "Sensor ID '"+nid+"' is already used by another sensor";
   }
   if(DRAFT.name.trim().length>48) return "Name must be at most 48 characters";
   if((DRAFT.description||"").trim().length>200) return "Description must be at most 200 characters";
@@ -576,6 +570,9 @@ async function saveChanges(){
   const err=validateDraft(d);
   if(err){ setMsg("sdSaveMsg",err,"bad"); return false; }
   const b=snapshot(d), patch={};
+  const nid=DRAFT.sensorId!=null?DRAFT.sensorId.trim():d.id;
+  const renaming=nid!==d.id;
+  if(renaming) patch.id=nid;
   if(DRAFT.name.trim()!==b.name) patch.name=DRAFT.name.trim();
   if((DRAFT.description||"").trim()!==b.description) patch.description=(DRAFT.description||"").trim();
   if(DRAFT.enabled!==b.enabled) patch.enabled=DRAFT.enabled;
@@ -604,21 +601,69 @@ async function saveChanges(){
     return false;
   }
   HW_SERVER_ERROR=null;
+  if(renaming){
+    SEL=nid; DRAFT=null; EDIT=null;
+    try{ history.replaceState(null,"","sensors.html?id="+encodeURIComponent(nid)); }catch(e){}
+  }
   if(G.RoomSensors) G.RoomSensors.load(true);
   await load(true);
+  if(renaming) renderList();
   const failedApply=("hardware" in patch)&&!(j.sensord&&j.sensord.reloaded);
-  const saved=failedApply?"Saved, but sensord did not reload. Reload sensord or restart the service to apply the connection.":
+  let saved=failedApply?"Saved, but sensord did not reload. Reload sensord or restart the service to apply the connection.":
     "Saved"+(j.sensord&&j.sensord.reloaded?" · sensord updated":"");
+  if(renaming&&!failedApply) saved="Saved · Sensor ID renamed "+d.id+" → "+nid;
   setMsg("sdSaveMsg",saved,failedApply?"bad":"ok");
   setMsg("sdHwSaveMsg",saved,failedApply?"bad":"ok");
   markDirty();
   if(itemsChanged && G.RoomRecompute){
     const before={}; b.items.forEach(x=>{ before[x.key]=String(x.code||"").trim(); });
     const changed=items.filter(x=>before[x.key]!==String(x.code||"").trim());
-    if(changed.length) G.RoomRecompute.confirm({kind:"derived", targetId:d.id, keys:changed.map(x=>x.key),
+    if(changed.length) G.RoomRecompute.confirm({kind:"derived", targetId:renaming?nid:d.id, keys:changed.map(x=>x.key),
       labels:changed.map(x=>x.label||x.key), onStatus:(m,c)=>setMsg("sdSaveMsg", m, c==="err"?"bad":c==="ok"?"ok":"info")});
   }
   return true;
+}
+function readingsDirty(d){
+  if(!d||!DRAFT||DRAFT.id!==d.id) return false;
+  if(EDIT&&EDIT.id===d.id&&EDIT.rows.length) return true;
+  return JSON.stringify(DRAFT.items.map(cleanItem))!==JSON.stringify(snapshot(d).items);
+}
+function paintReadingsActions(){
+  const d=cur(); if(!d) return;
+  const dirty=readingsDirty(d);
+  const sv=$("#sdReadingsSave"), cc=$("#sdReadingsCancel");
+  if(sv) sv.disabled=!dirty;
+  if(cc) cc.disabled=!dirty;
+}
+function defaultReadingItems(d){
+  if(Array.isArray(d.derived_items_default)) return d.derived_items_default.map(x=>Object.assign({}, x));
+  const meta=(d.manifest&&d.manifest.derived_meta)||{};
+  return Object.keys(meta).map(k=>({key:k, label:meta[k].label||"", unit:meta[k].unit||"", code:d.derived_py_default||""}));
+}
+function resetReadingsDraft(){
+  const d=cur(); if(!d||!DRAFT) return;
+  DRAFT.items=defaultReadingItems(d).map(cleanItem);
+  if(EDIT&&EDIT.id===d.id) EDIT.rows=[];
+  fillLive(d); markDirty();
+  setMsg("sdReadingsMsg","Default derived readings restored · click Save to apply","info");
+}
+function cancelReadings(){
+  const d=cur(); if(!d||!DRAFT) return;
+  DRAFT.items=snapshot(d).items.map(x=>Object.assign({}, x));
+  if(EDIT&&EDIT.id===d.id) EDIT.rows=[];
+  fillLive(d); markDirty();
+  setMsg("sdReadingsMsg","Readings changes discarded","");
+}
+function cancelCommunication(){
+  const d=cur(); if(!d||!DRAFT||d.enabled||POWER_BUSY) return;
+  DRAFT.transport=savedTransport(d);
+  DRAFT.hardware=hwSnapshot(d);
+  DRAFT.hwByTransport={};
+  DRAFT.hardwareReset=false;
+  DRAFT.pins=pinRows(pinsSaved(d));
+  HW_SERVER_ERROR=null;
+  renderPanel();
+  setMsg("sdHwSaveMsg","Communication changes discarded","");
 }
 function cancelChanges(){
   const d=cur(); if(!d) return;
@@ -809,8 +854,11 @@ function buildSections(p, d){
   const generalHead=s1.querySelector(".sd-card-head");
   generalHead.insertBefore(power,generalHead.querySelector("h2").nextSibling);
   const g=el("div","pe-grid sd-general");
-  const sid=el("input"); sid.id="sdId"; sid.type="text"; sid.value=d.id; sid.readOnly=true; sid.tabIndex=-1;
-  sid.title="Sensor ID (read-only)"; sid.setAttribute("aria-label","Sensor ID");
+  const sid=el("input"); sid.id="sdId"; sid.type="text"; sid.value=DRAFT.sensorId!=null?DRAFT.sensorId:d.id;
+  sid.maxLength=39; sid.autocomplete="off"; sid.spellcheck=false;
+  sid.title="Sensor ID: letters, digits and _ only; it must start with a letter or _"; sid.setAttribute("aria-label","Sensor ID");
+  sid.addEventListener("input",()=>{ DRAFT.sensorId=sid.value; markDirty(); });
+  sid.addEventListener("keydown",(ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
   const idf=el("label",null,"Sensor ID "); idf.appendChild(sid);
   g.appendChild(idf);
   const nm=el("input"); nm.id="sdName"; nm.type="text"; nm.value=DRAFT.name; nm.maxLength=48; nm.placeholder=m.default_name||"";
@@ -826,13 +874,10 @@ function buildSections(p, d){
   ds.addEventListener("keydown",(ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
   const dsf=el("label","pe-full","Description "); dsf.appendChild(ds);
   s1.appendChild(dsf);
-  const drv=el("span","sd-driver-id","Driver: "+(d.driver_id||d.id)); drv.id="sdDriverId";
-  const crow=el("div","sd-color-row"); crow.append(drv); s1.appendChild(crow);
   p.appendChild(s1);
 
   /* 2. Communication */
   const s4=card(2,"Communication","sdHw", "hardware", "About communication", (d,m)=>ABOUT.hardware(d,m));
-  const lock=el("p","sd-hw-lock",HW_LOCK_MSG); lock.id="sdHwLock"; lock.hidden=!d.enabled; s4.appendChild(lock);
   const editableHw=Object.keys(hwFields(d)).length>0;
   if(editableHw) s4.appendChild(hardwareEditor(d));
   else s4.appendChild(pinsEditor(d));
@@ -867,17 +912,16 @@ function buildSections(p, d){
     const s=Math.max(1, Number(secVal)||d.sampling.interval_s||60);
     if(baseBpd>0){
       const bpd=baseBpd/s, kb=bpd/1024, mb=bpd*30/(1024*1024);
-      est.textContent=kb.toFixed(0)+" KB/d · "+mb.toFixed(1)+" MB/mo";
+      est.textContent="Storage: "+kb.toFixed(0)+" KB/day · "+mb.toFixed(1)+" MB/month";
     } else if(d.storage){
-      est.textContent=Number(d.storage.kb_per_day||0).toFixed(0)+" KB/d · "+Number(d.storage.mb_per_month||0).toFixed(1)+" MB/mo";
+      est.textContent="Storage: "+Number(d.storage.kb_per_day||0).toFixed(0)+" KB/day · "+Number(d.storage.mb_per_month||0).toFixed(1)+" MB/month";
     }
   };
   paintEst(DRAFT.interval);
   iv.addEventListener("input", ()=>{ DRAFT.interval=iv.value; paintEst(iv.value); markDirty(); });
   iv.addEventListener("keydown", (ev)=>{ if(ev.key==="Enter"){ ev.preventDefault(); saveChanges(); } });
-  ivRow.append(sw, iv, unitS);
+  ivRow.append(iv, unitS, sw);
   if(ivNote){ const n=el("span","sd-smp-n",ivNote); n.id="sdIntervalNote"; ivRow.appendChild(n); }
-  ivRow.appendChild(est);
   row3("Sampling interval (s)", ivRow);
 
   const to=el("input"); to.id="sdTimeout"; to.type="number"; to.min=5; to.max=86400; to.step=1; to.inputMode="numeric";
@@ -901,6 +945,7 @@ function buildSections(p, d){
   li.textContent=si.last_interval_s!=null?(Number(si.last_interval_s).toFixed(1)+" s"):"—";
   row3("Last interval", li);
   s2.appendChild(grid3);
+  const estFoot=el("div","sd-smp-foot"); estFoot.appendChild(est); s2.appendChild(estFoot);
   p.appendChild(s2);
 
   /* 4. Readings */
@@ -917,8 +962,18 @@ function buildSections(p, d){
     const trs=doc().querySelectorAll("#sdLive tr[data-tier='editing']"); const last=trs[trs.length-1];
     if(last){ const btn=last.querySelector(".pe-derived-btn"); if(btn) btn.focus(); }
   };
-  hd.insertBefore(add, hd.querySelector(".sd-about"));
-  const lt=el("div"); lt.id="sdLive"; s3.appendChild(lt); p.appendChild(s3);
+  const lt=el("div"); lt.id="sdLive"; s3.appendChild(lt);
+  const racts=el("div","sd-hw-actions sd-readings-actions"); racts.id="sdReadingsActions";
+  const rsave=el("button","sm primary","Save"); rsave.type="button"; rsave.id="sdReadingsSave"; rsave.title="Save derived readings";
+  rsave.onclick=()=>saveChanges();
+  const rreset=el("button","sm","Reset to default"); rreset.type="button"; rreset.id="sdReadingsReset";
+  rreset.title="Restore the driver's default derived readings; click Save to apply";
+  rreset.onclick=()=>resetReadingsDraft();
+  const rcancel=el("button","sm","Cancel"); rcancel.type="button"; rcancel.id="sdReadingsCancel";
+  rcancel.title="Discard unsaved readings changes"; rcancel.onclick=()=>cancelReadings();
+  racts.append(add, rsave, rreset, rcancel, msgEl("sdReadingsMsg"));
+  s3.appendChild(racts);
+  p.appendChild(s3);
 
   /* 5. Specifications */
   const s5=card(5,"Specifications","sdSpecs", null);
@@ -941,6 +996,10 @@ function buildSections(p, d){
   const rl=el("button","sm","Reload sensord"); rl.type="button"; rl.id="sdReload";
   f.appendChild(tr); f.appendChild(rr); f.appendChild(rl); f.appendChild(msgEl("sdRtMsg")); s6.appendChild(f);
   const act=async(url,label)=>{ setMsg("sdRtMsg",label+"…","info"); const j=await api(url,"POST",{}); setMsg("sdRtMsg",j.ok?label+" OK":label+": "+(j.error||"failed"),j.ok?"ok":"bad"); setTimeout(()=>load(),1500); };
+  if(savedTransport(d)==="mqtt"){
+    tr.disabled=true; tr.classList.add("sd-remote-off");
+    tr.title="Test read is not available for remote MQTT sensors";
+  }
   tr.onclick=()=>act("/hub/drivers/"+encodeURIComponent(d.id)+"/test-read","Test read");
   rr.onclick=()=>act("/hub/sensord/rerun/"+encodeURIComponent(d.id),"Restart");
   rl.onclick=()=>act("/hub/sensord/reload","Reload");

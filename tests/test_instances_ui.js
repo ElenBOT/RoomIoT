@@ -55,7 +55,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   assert.strictEqual($("#sdAddBtn").textContent,"+ Add sensor");
   assert.strictEqual($("#sdColor"), null, "no color picker in General");
   assert.strictEqual(d.querySelector('input[type="color"]'), null, "no color input anywhere");
-  assert.ok($("#sdDriverId").textContent.includes("bh1750"), "driver label");
+  assert.strictEqual($("#sdDriverId"), null, "no Driver row in General");
+  assert.ok(!$("#sdId").readOnly, "Sensor ID editable");
   assert.strictEqual($("#sdHw h2").textContent, "2. Communication");
 
   $("#sdAddBtn").click(); await wait(200);
@@ -83,7 +84,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   assert.strictEqual($("#sdHwProtocol").value, "mqtt");
   assert.ok($("#sdHw-topic"), "mqtt topic field");
   assert.strictEqual($("#sdHw-url"), null, "no endpoint URL field");
-  assert.ok($("#sdMqttPayload").textContent.includes("Payload:"), "expected payload preview");
+  assert.strictEqual($("#sdMqttPayload"), null, "no payload preview");
   assert.ok($("#sdTimeout") && !$("#sdTimeout").readOnly, "mqtt timeout editable");
   assert.ok($("#sdInterval").readOnly, "mqtt interval read-only");
   assert.strictEqual($("#sdPins"), null, "no wiring table for mqtt");

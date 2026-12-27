@@ -181,6 +181,11 @@ def view(eff, runtime=None, sensord_running=None, now=None):
     out = {k: eff[k] for k in ("id", "name", "model", "vendor", "category", "color", "sampling", "enabled", "description", "order", "readings",
                                 "derived", "derived_items", "derived_py", "derived_py_default", "derived_sig",
                                 "derived_source", "derived_error", "depends_on", "driver_id")}
+    try:
+        out["derived_items_default"] = [{"key": it["key"], "label": it["label"], "unit": it["unit"], "code": it["code"]}
+                                        for it in drivers.derived_items_of(eff["id"], {}, eff["derived_py_default"], m)]
+    except Exception:  # noqa: BLE001
+        out["derived_items_default"] = []
     out.update(manifest=m, live=live, computed=computed, status=status, status_detail=st,
                sampling_info=sampling_view(eff, doc),
                runtime=runtime, sensord_running=sensord_running,
@@ -298,6 +303,19 @@ def handle(h, path, m):
                     return h._j(400, {"ok": False, "field": "enabled",
                                       "error": "%s depends on %s (it reads %s from the shared pool) - disable %s first" %
                                       (", ".join(deps), sid, sid, ", ".join(deps))})
+            new_id = None
+            if isinstance(body, dict) and "id" in body:
+                # Sensor ID rename from Manage sensors "1. General" (may come with other changes)
+                new_id = body.get("id")
+                body = {k: v for k, v in body.items() if k != "id"}
+                if not isinstance(new_id, str) or not drivers.INSTANCE_RE.match(new_id.strip()):
+                    return h._j(400, {"ok": False, "field": "id",
+                                      "error": "Sensor ID: letters, digits and _ only; it must start with a letter or _ (max 39)"})
+                new_id = new_id.strip()
+                if new_id != sid and new_id in drivers.instance_drivers():
+                    return h._j(400, {"ok": False, "field": "id", "error": "sensor id '%s' already exists" % new_id})
+                if new_id == sid:
+                    new_id = None
             if isinstance(body, dict):
                 hw = body.get("hardware")
                 legacy_only = isinstance(hw, dict) and set(hw) == {"wiring_note"}
@@ -305,13 +323,29 @@ def handle(h, path, m):
                 if changes_connection and drivers.effective(sid)["enabled"]:
                     return h._j(409, {"ok": False, "field": "hardware" if "hardware" in body else "pins",
                                       "error": "Turn off the sensor before editing communication settings."})
-            e = drivers.update_prefs(sid, body)
-            r = _apply_sensord() if ("sampling" in body or "enabled" in body or "hardware" in body) else {}
-            if "sampling" in body:
+            if body or new_id is None:
+                e = drivers.update_prefs(sid, body)
+            renamed_from = None
+            if new_id is not None:
+                drivers.rename_instance(sid, new_id)
+                renamed_from, sid = sid, new_id
+                try:
+                    import sensordapi
+                    sensordapi.build_drivers(lambda *_: None)
+                except Exception:  # noqa: BLE001
+                    pass
+            e = drivers.effective(sid)
+            r = _apply_sensord() if (renamed_from or "sampling" in body or "enabled" in body or "hardware" in body) else {}
+            if "sampling" in body or renamed_from:
                 import sensordefs as S
                 S.sim_cache_clear(sid)
+                if renamed_from:
+                    S.sim_cache_clear(renamed_from)
+            if renamed_from:
+                drivers.finish_history_sweep()
             return h._j(200, dict(hardware_view(e), **{"ok": True, "effective": {k: e[k] for k in ("name", "sampling", "enabled", "hardware", "derived", "derived_py", "derived_source", "derived_error")},
-                              "sensord": r, "note": "derive(raw) runs from the next sample on" if "derived_py" in body else None}))
+                              "sensord": r, "renamed_from": renamed_from, "id": sid,
+                              "note": "derive(raw) runs from the next sample on" if "derived_py" in body else None}))
         if sub == "preview":
             if m != "POST":
                 return h._j(405, {"ok": False, "error": "POST"})

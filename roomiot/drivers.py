@@ -895,3 +895,251 @@ def driver_pool():
                     "readings": [{"key": r["key"], "label": r.get("label") or r["key"], "unit": r.get("unit", "")} for r in m["readings"]],
                     "instances": sorted(s for s, d in inst.items() if d == did)})
     return out, warns
+
+
+# ------------------------------------------------------------------ Sensor ID rename (Manage sensors "1. General")
+_PENDING_HISTORY_SWEEP = []   # renames whose history is swept again after sensord reloads
+
+
+def finish_history_sweep():
+    """Called after sensord / the MQTT subscriber were reloaded for a rename: the old id can no longer
+    produce samples, so move any row the pipeline stored under the old id in between."""
+    import time
+    time.sleep(1.3)          # one pipeline poll (1 s) so an in-flight old sample is stored first
+    moved = 0
+    while _PENDING_HISTORY_SWEEP:
+        old_id, new_id = _PENDING_HISTORY_SWEEP.pop(0)
+        try:
+            import sensorbuild
+            stale = os.path.join(sensorbuild.ctx_dir(), old_id + ".json")
+            if os.path.isfile(stale) and old_id not in instance_drivers():
+                os.remove(stale)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            moved += _rename_history_refs(old_id, new_id, merge=True)
+        except DriverError:
+            pass
+    return moved
+
+
+HISTORY_REF_TABLES = ("readings", "readings_text", "rollups_5m", "rollups_1h", "rollups_6h",
+                      "computed_readings", "computed_text", "formula_hashes")
+
+
+def _history_db():
+    return os.path.join(os.path.dirname(os.path.abspath(PREFS)), "sensord", "history.db")
+
+
+def _rename_history_refs(old_id, new_id, db_path=None, merge=False):
+    """Move every history row whose ref is "<old_id>.<key>" to "<new_id>.<key>" in one transaction.
+    Refuses (and changes nothing) when rows already exist under the new id, so two histories never mix."""
+    import sqlite3
+    db_path = db_path or _history_db()
+    if not os.path.isfile(db_path):
+        return 0
+    old_pre, new_pre = old_id + ".", new_id + "."
+    moved = 0
+    db = sqlite3.connect(db_path, timeout=30, isolation_level=None)
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        tables = [t for t in HISTORY_REF_TABLES if t in have]
+        for t in tables:
+            clash = db.execute("SELECT 1 FROM %s WHERE substr(ref, 1, ?) = ? LIMIT 1" % t,
+                               (len(new_pre), new_pre)).fetchone()
+            if clash and not merge:
+                raise DriverError("history already has readings stored under '%s' - choose another Sensor ID" % new_id, "id")
+        for t in tables:
+            cur = db.execute("UPDATE OR IGNORE %s SET ref = ? || substr(ref, ?) WHERE substr(ref, 1, ?) = ?" % t,
+                             (new_pre, len(old_pre) + 1, len(old_pre), old_pre))
+            moved += max(cur.rowcount, 0)
+            if merge:   # rows that clashed on (ref, ts) are duplicates of the same sample
+                db.execute("DELETE FROM %s WHERE substr(ref, 1, ?) = ?" % t, (len(old_pre), old_pre))
+        db.execute("COMMIT")
+    except BaseException:
+        try:
+            db.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        db.close()
+    return moved
+
+
+def _rewrite_sensor_refs(obj, old_id, new_id):
+    """Rewrite "<old_id>.<key>" references (sources, chart metrics, formulas) inside a pages document."""
+    pat = re.compile(r"(?<![A-Za-z0-9_.])" + re.escape(old_id) + r"(?=\.[A-Za-z_])")
+    changed = 0
+
+    def walk(o):
+        nonlocal changed
+        if isinstance(o, dict):
+            return {k: walk(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [walk(v) for v in o]
+        if isinstance(o, str):
+            n = pat.sub(new_id, o)
+            if n != o:
+                changed += 1
+            return n
+        return o
+    return walk(obj), changed
+
+
+def _rename_pages_refs(old_id, new_id):
+    import pages
+    path = pages.DATA_FILE
+    if not os.path.isfile(path):
+        return 0
+    with pages._LOCK:
+        with open(path, "r", encoding="utf-8") as f:
+            doc = json.load(f)
+        new_doc, changed = _rewrite_sensor_refs(doc, old_id, new_id)
+        if changed:
+            pages._write_unlocked(new_doc, path)
+    return changed
+
+
+def _rename_ctx(old_id, new_id):
+    """Move the live RAM pool file /run/sensor_ctx/<old_id>.json to <new_id>.json (id field updated)."""
+    try:
+        import sensorbuild
+        d = sensorbuild.ctx_dir()
+    except Exception:  # noqa: BLE001
+        return False
+    old_p, new_p = os.path.join(d, old_id + ".json"), os.path.join(d, new_id + ".json")
+    moved = False
+    try:
+        if os.path.isfile(old_p):
+            with open(old_p, encoding="utf-8") as f:
+                doc = json.load(f)
+            if isinstance(doc, dict):
+                doc["id"] = new_id
+                tmp = new_p + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(doc, f)
+                os.replace(tmp, new_p)
+                moved = True
+            os.remove(old_p)
+    except (OSError, ValueError):
+        pass
+    snap = os.path.join(sensorbuild._data(), "ctx_snapshot.json")
+    try:
+        if os.path.isfile(snap):
+            with open(snap, encoding="utf-8") as f:
+                s = json.load(f)
+            if isinstance(s, dict) and old_id in s:
+                s = {(new_id if k == old_id else k): v for k, v in s.items()}
+                if isinstance(s.get(new_id), dict):
+                    s[new_id]["id"] = new_id
+                tmp = snap + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(s, f)
+                os.replace(tmp, snap)
+    except (OSError, ValueError):
+        pass
+    return moved
+
+
+def rename_instance(old_id, new_id):
+    """Rename a sensor instance's Sensor ID, keeping its settings, order, history and dashboard references.
+
+    - data/sensor_prefs.json: the entry moves to new_id at the same position; driver_id is stored explicitly
+      (legacy entries used the sensor id as the driver id). An auto-bootstrapped old id is listed in
+      removed_instances so it does not come back as a second sensor.
+    - other instances whose compensation source (comp_source) is old_id now point at new_id.
+    - an MQTT instance that relied on the default topic roomiot/sensors/<old_id> keeps that topic explicitly.
+    - history.db refs "<old_id>.<key>" -> "<new_id>.<key>" (one transaction).
+    - data/pages.json references "<old_id>.<key>" -> "<new_id>.<key>".
+    - the RAM pool file is moved to <new_id>.json.
+    Allowed while the sensor is on: the caller reloads sensord / the MQTT subscriber afterwards."""
+    if not isinstance(new_id, str):
+        raise DriverError("Sensor ID must be text", "id")
+    new_id = new_id.strip()
+    if not INSTANCE_RE.match(new_id):
+        raise DriverError("Sensor ID: letters, digits and _ only; it must start with a letter or _ (max 39)", "id")
+    if not INSTANCE_RE.match(old_id or ""):
+        raise DriverError("bad sensor id", "id")
+    with _lock:
+        ms = manifests()[0]
+        p = load_prefs()
+        inst = instance_drivers(ms, p)
+        if old_id not in inst:
+            raise DriverError("no sensor '%s'" % old_id, "id")
+        if new_id == old_id:
+            return effective(old_id, ms, p)
+        if new_id in inst:
+            raise DriverError("sensor id '%s' already exists" % new_id, "id")
+        sensors = p.get("sensors") or {}
+        old_entry = dict(sensors.get(old_id) or {})
+        did = inst[old_id]
+        e_old = effective(old_id, ms, p)
+        # history first: it is the step most likely to refuse
+        _rename_history_refs(old_id, new_id)
+        try:
+            pages_changed = _rename_pages_refs(old_id, new_id)
+        except Exception:
+            _rename_history_refs(new_id, old_id)
+            raise
+        entry = dict(old_entry)
+        entry["driver_id"] = did
+        hw_eff = (e_old or {}).get("hardware") or {}
+        if hw_eff.get("transport") == "mqtt" and not (isinstance(entry.get("hardware"), dict) and entry["hardware"].get("topic")):
+            hw = dict(entry.get("hardware") or {})
+            hw["topic"] = "roomiot/sensors/%s" % old_id
+            entry["hardware"] = hw
+        new_sensors = {}
+        for k, v in sensors.items():
+            new_sensors[new_id if k == old_id else k] = entry if k == old_id else v
+        if old_id not in sensors:
+            new_sensors[new_id] = entry
+        p["sensors"] = new_sensors
+        # compensation sources that point at the old id
+        for o, pr in list(new_sensors.items()):
+            if o == new_id or not isinstance(pr, dict):
+                continue
+            oe = effective(o, ms, p)
+            if not oe:
+                continue
+            key = (oe["manifest"].get("driver") or {}).get("comp_source_key")
+            if key and old_id in (oe.get("depends_on") or []):
+                hw = dict(pr.get("hardware") or {}) if isinstance(pr.get("hardware"), dict) else {}
+                hw[key] = new_id
+                pr = dict(pr)
+                pr["hardware"] = hw
+                new_sensors[o] = pr
+        m = ms.get(did) or {}
+        rem = [x for x in (p.get("removed_instances") or []) if isinstance(x, str)]
+        if old_id == did and m.get("auto_instance", True) is not False and old_id not in rem:
+            rem.append(old_id)
+        if new_id in rem:
+            rem = [x for x in rem if x != new_id]
+        if rem:
+            p["removed_instances"] = rem
+        else:
+            p.pop("removed_instances", None)
+        arch = dict(p.get("removed") or {})
+        if new_id in arch:
+            arch.pop(new_id, None)
+            if arch:
+                p["removed"] = arch
+            else:
+                p.pop("removed", None)
+        p["schema_version"] = SCHEMA_VERSION
+        try:
+            _write_prefs(p)
+        except Exception:
+            _rename_history_refs(new_id, old_id)
+            if pages_changed:
+                _rename_pages_refs(new_id, old_id)
+            raise
+    _rename_ctx(old_id, new_id)
+    _PENDING_HISTORY_SWEEP.append((old_id, new_id))
+    try:
+        import mqttsub
+        mqttsub.rename_state(old_id, new_id)
+    except Exception:  # noqa: BLE001
+        pass
+    return effective(new_id)

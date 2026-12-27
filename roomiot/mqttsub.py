@@ -252,6 +252,14 @@ def check_timeouts(now=None):
                 _mark_disconnected(sid, st, "No MQTT message for %d s (timeout %d s)" % (int(now - last), tmo))
 
 
+def rename_state(old_id, new_id):
+    """Sensor ID renamed: carry the node's runtime state (meta, last interval) over to the new id."""
+    with _lock:
+        st = _state.pop(old_id, None)
+        if st is not None:
+            _state[new_id] = st
+
+
 def notify():
     """Prefs changed: re-evaluate subscriptions soon."""
     _wake.set()
