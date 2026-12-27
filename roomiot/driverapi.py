@@ -8,15 +8,16 @@ POST /hub/drivers/<id>/preview       {code} → run def derive(raw) on the LIVE 
                                      (/dev/shm/sensor_ctx/<id>.json); nothing is saved
 POST /hub/drivers/<id>/test-read     ask sensord for one acquire now (its min interval applies)
 
-No C is compiled from here; derive(raw) is checked and run by derivepy.py (restricted Python), and
-hardware facts (bus, address, plugin, raw readings) only change by editing drivers/<id>/manifest.json
-on the board (see docs/driver-guide.md).
+No C is compiled from here; derive(raw) is checked and run by derivepy.py (restricted Python).
+Connection settings are stored in data/sensor_prefs.json and passed to plugins at startup;
+the plugin and raw readings are defined by drivers/<id>/manifest.json (see docs/driver-guide.md).
 """
 import os
 import time
 import urllib.parse
 
 import drivers
+import hardware
 import derivepy
 import sensorbuild as SB
 
@@ -29,6 +30,12 @@ def _pipe():
 def _runtime_by_id():
     st = SB.sensord_cmd("status")
     return st, {x.get("id"): x for x in (st.get("sensors") or [])}
+
+
+def hardware_view(eff, effs=None):
+    return {"hardware": eff["hardware"], "hardware_defaults": hardware.defaults(eff["manifest"]),
+            "hardware_schema": hardware.schema(eff["manifest"]),
+            "warnings": hardware.warnings(eff, effs if effs is not None else drivers.effective_all())}
 
 
 def view(eff, runtime=None, sensord_running=None, now=None):
@@ -88,10 +95,12 @@ def payload(sid=None):
         if sid and e["id"] != sid:
             continue
         v = view(e, rt.get(e["id"]), bool(st.get("running")), now)
+        v.update(hardware_view(e, effs))
         v["used_by"] = users.get(e["id"], [])
         v["storage"] = _pages.sensor_storage_estimate(e, st=st_stats)
         views.append(v)
     return {"ok": True, "now": int(now), "drivers": views, "functions": derivepy.help_list(),
+            "available_i2c_buses": hardware.available_i2c(),
             "sensord": {"running": bool(st.get("running")), "pid": st.get("pid"), "ctx_dir": SB.ctx_dir()},
             "guide": "docs/driver-guide.md", "warnings": drivers.manifests()[1]}
 
@@ -143,7 +152,7 @@ def handle(h, path, m):
         if sub == "prefs":
             if m in ("GET", "HEAD"):
                 e = drivers.effective(sid)
-                return h._j(200, {"ok": True, "prefs": e["prefs"], "effective": {k: e[k] for k in ("name", "sampling", "enabled", "derived", "derived_py", "derived_source", "derived_error")}})
+                return h._j(200, dict(hardware_view(e), ok=True, prefs=e["prefs"], effective={k: e[k] for k in ("name", "sampling", "enabled", "hardware", "derived", "derived_py", "derived_source", "derived_error")}))
             if m != "PUT":
                 return h._j(405, {"ok": False, "error": "GET or PUT"})
             body = h._body(32 * 1024)
@@ -154,12 +163,12 @@ def handle(h, path, m):
                                       "error": "%s depends on %s (it reads %s from the shared pool) - disable %s first" %
                                       (", ".join(deps), sid, sid, ", ".join(deps))})
             e = drivers.update_prefs(sid, body)
-            r = _apply_sensord() if ("sampling" in body or "enabled" in body) else {}
+            r = _apply_sensord() if ("sampling" in body or "enabled" in body or "hardware" in body) else {}
             if "sampling" in body:
                 import sensordefs as S
                 S.sim_cache_clear(sid)
-            return h._j(200, {"ok": True, "effective": {k: e[k] for k in ("name", "sampling", "enabled", "derived", "derived_py", "derived_source", "derived_error")},
-                              "sensord": r, "note": "derive(raw) runs from the next sample on" if "derived_py" in body else None})
+            return h._j(200, dict(hardware_view(e), **{"ok": True, "effective": {k: e[k] for k in ("name", "sampling", "enabled", "hardware", "derived", "derived_py", "derived_source", "derived_error")},
+                              "sensord": r, "note": "derive(raw) runs from the next sample on" if "derived_py" in body else None}))
         if sub == "preview":
             if m != "POST":
                 return h._j(405, {"ok": False, "error": "POST"})

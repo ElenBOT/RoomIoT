@@ -92,7 +92,18 @@ def templates():
 
 
 def template(name):
-    return next((t for t in templates() if t["name"] == name), None)
+    t = next((t for t in templates() if t["name"] == name), None)
+    if t is not None:
+        return t
+    # Legacy template names used by older sensor definitions now resolve to driver packages.
+    for did, legacy in DEFAULT_TEMPLATE.items():
+        if name == legacy and did != "ir-led":
+            p = os.path.join(HERE, "drivers", did, "driver.c")
+            if os.path.isfile(p):
+                with open(p, encoding="utf-8") as fh:
+                    meta, st, aq = _parse_tpl(fh.read())
+                return dict(meta, name=name, startup=st, acquire=aq)
+    return None
 
 
 DEFAULT_TEMPLATE = {"aht20": "aht20_i2c", "aht21": "aht21_i2c", "bh1750": "bh1750_i2c", "ens160": "ens160_i2c", "ir-led": "dry_run"}
@@ -232,6 +243,11 @@ def test_run(did, period_s=60, now=None):
                "SENSOR_TZ_MIN": str(TZ_MIN), "SENSOR_ALIGN": "1" if info.get("align") else "0"}
         if now:
             env["SENSOR_NOW"] = str(now)
+        import drivers
+        import hardware
+        eff = drivers.effective(did)
+        if eff:
+            env.update(hardware.environment(hardware.runtime(eff["hardware"], eff["manifest"])))
         t0 = time.time()
         try:
             r = subprocess.run([exe, "--once"], capture_output=True, text=True, timeout=TEST_TIMEOUT, env=env, cwd=td)
@@ -334,8 +350,14 @@ def write_conf(defs):
         st = int(d.get("sampling", {}).get("interval_s", 60))
         mn = int(d.get("sampling", {}).get("min_s", 2))
         en = 1 if c.get("enabled") and d.get("mode") in ("real", "simulated", "dry_run") else 0
-        lines.append("%s %d %d %d %d %d %d %s" % (d["id"], en, st * 1000, mn * 1000, 15000, 10000,
-                                                  1 if c.get("align") else 0, exe))
+        line = "%s %d %d %d %d %d %d %s" % (d["id"], en, st * 1000, mn * 1000, 15000, 10000,
+                                          1 if c.get("align") else 0, exe)
+        if d.get("hardware"):
+            import hardware
+            cfg = hardware.encode(d["hardware"])
+            if cfg:
+                line += " " + cfg
+        lines.append(line)
     tmp = p["conf"] + ".tmp"
     with open(tmp, "w") as f:
         f.write("\n".join(lines) + "\n")

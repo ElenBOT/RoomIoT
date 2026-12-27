@@ -26,6 +26,10 @@
 int startup(void);
 int acquire(void);
 
+/* ---- per-sensor hardware configuration: SENSOR_CFG_<UPPER_KEY>, read in startup() ---- */
+const char *cfg_str(const char *key, const char *def);
+int cfg_int(const char *key, int def);   /* decimal or 0x hex; missing -> def, malformed -> -1 */
+
 /* ---- results (sensor_ctx) ---- */
 void ctx_set(const char *key, double v);          /* one number, key a-z0-9_ (max 24) */
 void ctx_set_raw(const char *fmt, ...);           /* free text / hex dump, cut at 1 kB */

@@ -15,7 +15,8 @@ if [ $MODE = test ]; then
   $CC $CFLAGS -o "$OUT/test_sched" "$HERE/tests/test_sched.c" "$HERE/sched.c" && "$OUT/test_sched"
   exit 0
 fi
-$CC $CFLAGS -o "$OUT/sensord.new" "$HERE/sensord.c" "$HERE/sched.c" && mv "$OUT/sensord.new" "$OUT/sensord"
+$CC $CFLAGS -o "$OUT/sensord.new" "$HERE/sensord.c" "$HERE/sched.c"
+mv "$OUT/sensord.new" "$OUT/sensord"
 $CC $CFLAGS $GPIOD -c -o "$OUT/sensor_rt.o" "$HERE/sensor_rt.c"
 $CC $CFLAGS -c -o "$OUT/ctxfile.o" "$HERE/ctxfile.c"
 rm -f "$OUT/libsensorrt.a" && ar rcs "$OUT/libsensorrt.a" "$OUT/sensor_rt.o" "$OUT/ctxfile.o"

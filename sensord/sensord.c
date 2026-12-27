@@ -75,6 +75,21 @@ static void spawn(sensor *s) {
         snprintf(v, sizeof v, "%d", s->c.period_ms / 1000); setenv("SENSOR_PERIOD_S", v, 1);
         snprintf(v, sizeof v, "%d", TZ); setenv("SENSOR_TZ_MIN", v, 1);
         snprintf(v, sizeof v, "%d", s->c.align); setenv("SENSOR_ALIGN", v, 1);
+        /* Each child gets only its own hardware configuration. */
+        for (;;) {
+            char *found = NULL;
+            for (char **e = environ; e && *e; e++) if (!strncmp(*e, "SENSOR_CFG_", 11)) { found = *e; break; }
+            if (!found) break;
+            char name[128]; size_t n = strcspn(found, "=");
+            if (n >= sizeof name) break;
+            memcpy(name, found, n); name[n] = 0; unsetenv(name);
+        }
+        char cfg[SC_MAX_CFG + 1]; strcpy(cfg, s->c.cfg);
+        char *save = NULL;
+        for (char *t = strtok_r(cfg, " ", &save); t; t = strtok_r(NULL, " ", &save)) {
+            char env[64], val[SC_MAX_CFG + 1];
+            if (sched_decode_cfg(t, env, sizeof env, val, sizeof val) || setenv(env, val, 1)) _exit(126);
+        }
         sigset_t m; sigemptyset(&m); sigprocmask(SIG_SETMASK, &m, NULL);
         execl(s->c.exe, s->c.exe, (char *)NULL);
         _exit(127);
@@ -154,8 +169,12 @@ static void on_aux(sensor *s) {
 static sensor *find(const char *id) { for (int i = 0; i < MAXS; i++) if (S[i].used && !strcmp(S[i].c.id, id)) return &S[i]; return NULL; }
 static int load_conf(void) {
     FILE *f = fopen(CONF, "r"); if (!f) { say("cannot read %s", CONF); return -1; }
-    char line[700]; int seen[MAXS] = {0};
+    char line[SC_MAX_CFG + 1024]; int seen[MAXS] = {0};
     while (fgets(line, sizeof line, f)) {
+        if (!strchr(line, '\n') && !feof(f)) {
+            int ch; while ((ch = fgetc(f)) != EOF && ch != '\n') {}
+            say("conf line too long"); continue;
+        }
         if (line[0] == '@') {
             char k[32], v[256]; if (sscanf(line, "@%31s %255s", k, v) != 2) continue;
             if (!strcmp(k, "ctx_dir")) snprintf(CTX_DIR, sizeof CTX_DIR, "%s", v);
@@ -178,7 +197,7 @@ static int load_conf(void) {
         }
         seen[s - S] = 1;
         struct stat st; int exe_changed = strcmp(s->c.exe, c.exe) || stat(c.exe, &st) || st.st_ino != s->ino || st.st_mtime != s->mtime;
-        int restart = exe_changed || s->c.enabled != c.enabled || s->c.align != c.align || s->c.period_ms != c.period_ms;
+        int restart = exe_changed || s->c.enabled != c.enabled || s->c.align != c.align || s->c.period_ms != c.period_ms || strcmp(s->c.cfg, c.cfg);
         s->c = c;
         if (restart) { s->restarts = 0; if (s->pid > 0) kill_child(s, c.enabled); else if (c.enabled) spawn(s); else s->st = ST_OFF; }
     }

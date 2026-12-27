@@ -1,7 +1,7 @@
-//// meta {"title": "AHT20 - real, I2C1 (user space)", "source": "custom", "sensors": ["aht20"], "note": "AHT20 on I2C1 (PA18 SCL / PA19 SDA), address 0x38 (fixed), away from the board's heat. Needs the i2c1 overlay and /dev/i2c-1 access (op0 in group i2c)."}
+//// meta {"title": "AHT21 - real, I2C (user space)", "source": "custom", "sensors": ["aht21"], "note": "AHT21: bus and address are read at startup from the merged hardware configuration."}
 //// startup
-#define BUS 1
-#define ADDR 0x38           /* fixed address 0x38; the AHT21 combo board has the same one but is on I2C0 (a different bus) */
+static int bus = 0;
+static int addr = 0x38;
 static int fd = -1;
 
 /* CRC-8, polynomial 0x31 (x^8 + x^5 + x^4 + 1), init 0xFF - from the AHT2x datasheet */
@@ -15,11 +15,15 @@ static uint8_t crc8(const uint8_t *d, int n) {
 }
 
 int startup(void) {
-    fd = i2c_open(BUS, ADDR);
-    if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", BUS);
+    bus = cfg_int("bus", 0);
+    addr = cfg_int("addr", 0x38);
+    if (bus < 0 || bus > 31) return ctx_error("invalid I2C bus (expected 0-31)");
+    if (addr < 0x03 || addr > 0x77) return ctx_error("invalid I2C address (expected 0x03-0x77)");
+    fd = i2c_open(bus, addr);
+    if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", bus);
     sleep_ms(40);                         /* >= 40 ms after power-on */
     uint8_t q = 0x71, st = 0;             /* read the status byte */
-    if (i2c_write_read(fd, &q, 1, &st, 1)) return ctx_error("AHT20 did not ACK at 0x%02x", ADDR);
+    if (i2c_write_read(fd, &q, 1, &st, 1)) return ctx_error("AHT21 did not ACK at 0x%02x", addr);
     if (!(st & 0x08)) {                   /* bit 3 = calibration coefficients loaded */
         uint8_t init[3] = {0xBE, 0x08, 0x00};
         if (i2c_write(fd, init, 3)) return ctx_error("init command failed");
@@ -27,7 +31,7 @@ int startup(void) {
         if (i2c_write_read(fd, &q, 1, &st, 1) || !(st & 0x08))
             return ctx_error("calibration bit not set (status 0x%02x)", st);
     }
-    log_msg("AHT20 ready, status 0x%02x", st);
+    log_msg("AHT21 ready, status 0x%02x", st);
     return SENSOR_OK;
 }
 //// acquire

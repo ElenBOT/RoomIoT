@@ -5,7 +5,7 @@
 | Part | What it does |
 |---|---|
 | `sensord` (C, `sensord/`) | Started by the web app. Runs **one child process per sensor**. Each child loads that sensor's C plugin, calls `startup()` once and `acquire()` every sampling interval. |
-| C plugins (`sensord/templates/*.c`) | Talk to the chip (I2C) and publish raw values. Compiled at service start when the source changed (`roomiot/sensorbuild.py`, gcc). |
+| C plugins (`drivers/<id>/driver.c`) | Talk to the chip (I2C) and publish raw values. Compiled at service start when the source changed (`roomiot/sensorbuild.py`, gcc). |
 | RAM pool (`/run/sensor_ctx/<id>.json`) | Latest sample of each sensor: `{id, ts, seq, status, values, raw, error}`. Plugins can read each other's file (the ENS160 reads `aht21.json`). |
 | `roomiot/sensorpipe.py` | Watches the pool, runs the sensor's `def derive(raw)`, stores raw + derived values in SQLite. |
 | `roomiot/server.py` | HTTP server on port 8080: static files from `static/`, `/api/*`, `/hub/*`, `/ctl/*`. Starts `sensord`. |
@@ -36,12 +36,18 @@ flowchart LR
 
 ## Configuration layers
 
-- **Hardware facts** (read-only in the UI): `drivers/<id>/manifest.json` for sensors, `controllers/<id>/manifest.json` for controls.
+- **Driver packages** (read-only in the UI): `drivers/<id>/manifest.json` and `drivers/<id>/driver.c` for sensors, `controllers/<id>/manifest.json` for controls. The manifest defines the chip, default connection settings, editable connection fields, raw readings and default derived readings.
 - **User settings** (written by the UI, not in git because `data/` is ignored):
-  - `data/sensor_prefs.json`: sensor name, description, interval, enabled, order, derived readings.
+  - `data/sensor_prefs.json`: sensor name, description, interval, enabled, order, connection overrides (`hardware`), derived readings.
   - `data/pages.json`: dashboards (metrics, plots, layouts, detectors, top-bar order and visibility).
   - `data/controller_prefs.json`: control name, enabled, shown on Home, order.
 - `devices.json`: device registry (controls are listed here).
+
+The effective connection is the manifest default merged with the user's `hardware` override. Python writes
+it to `sensord.conf`; `sensord` starts each plugin with `SENSOR_CFG_*` environment variables, which the plugin
+reads in `startup()` using `cfg_int()` and `cfg_str()`. A reload restarts only plugins whose configuration
+changed, without recompiling. Future USB serial, BLE or MQTT drivers can declare their own fields in the
+same generic dictionary; see [sensors and manifests](sensors-and-manifests.md#other-transports).
 
 ## Main files
 

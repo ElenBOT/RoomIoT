@@ -8,11 +8,46 @@
   "color": "#0e7490",
   "summary": "Standalone AHT20 temperature & humidity sensor on I2C1, on a 20-30 cm lead away from the board's heat. This is the room temperature / humidity sensor (Temp & Humidity page, /api/*, AC detection).",
   "protocol": "i2c",
-  "bus": "/dev/i2c-1",
-  "bus_num": 1,
+  "hardware": {
+    "transport": "i2c",
+    "bus": 1,
+    "addr": "0x38",
+    "wiring_note": ""
+  },
+  "hardware_schema": {
+    "addr_fixed": true,
+    "addr_options": [
+      "0x38"
+    ],
+    "bus_range": {
+      "min": 0,
+      "max": 31
+    },
+    "fields": {
+      "bus": {
+        "label": "I2C Bus",
+        "type": "integer",
+        "min": 0,
+        "max": 31,
+        "help": "Bus number 0-31 for /dev/i2c-N"
+      },
+      "addr": {
+        "label": "I2C Address",
+        "type": "hex",
+        "min": 3,
+        "max": 119,
+        "help": "7-bit hexadecimal address, e.g. 0x38"
+      },
+      "wiring_note": {
+        "label": "Wiring note",
+        "type": "string",
+        "max_length": 200,
+        "optional": true,
+        "runtime": false
+      }
+    }
+  },
   "speed_khz": 100,
-  "address": "0x38",
-  "address_fixed": true,
   "overlay": "i2c1",
   "pins": [
     {
@@ -48,7 +83,7 @@
   },
   "driver": {
     "kind": "c_plugin",
-    "plugin_c": "sensord/templates/aht20_i2c.c",
+    "plugin_c": "drivers/aht20/driver.c",
     "template": "aht20_i2c",
     "align": false,
     "libs": "",

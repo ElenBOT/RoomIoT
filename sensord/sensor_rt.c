@@ -18,6 +18,8 @@
 #include <math.h>
 #include <time.h>
 #include <errno.h>
+#include <limits.h>
+#include <ctype.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -36,6 +38,32 @@ static ctx_doc D;
 static const char *CTX_DIR = ".";
 static double T_NOW = 0;
 static int PERIOD = 60, TZ = 0, ALIGN = 0, STATUS_SET = 0;
+
+/* ---------------- runtime hardware configuration ---------------- */
+const char *cfg_str(const char *key, const char *def) {
+    if (!key || !*key) return def;
+    char name[64] = "SENSOR_CFG_";
+    size_t n = 11;
+    for (const char *p = key; *p; p++) {
+        if (n + 1 >= sizeof name) return def;
+        name[n++] = (char)toupper((unsigned char)*p);
+    }
+    name[n] = 0;
+    const char *v = getenv(name);
+    return v ? v : def;
+}
+int cfg_int(const char *key, int def) {
+    const char *v = cfg_str(key, NULL);
+    if (!v) return def;
+    char *e;
+    errno = 0;
+    long n = strtol(v, &e, 0);
+    if (e == v || *e || errno == ERANGE || n < INT_MIN || n > INT_MAX) {
+        log_msg("invalid integer configuration for %s", key);
+        return -1;
+    }
+    return (int)n;
+}
 
 /* ---------------- results ---------------- */
 void ctx_set(const char *key, double v) { if (ctx_put(&D, key, v) != 0) log_msg("ctx_set: bad key '%s' (a-z0-9_, max 24) or too many values", key); }

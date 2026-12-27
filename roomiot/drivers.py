@@ -10,7 +10,7 @@ Per-sensor derived readings (t93u) are a Python function def derive(raw) -> dict
 derivepy.py (checked + restricted); values may be numbers or strings.
 
 effective(id) merges the two. A manifest update (git pull) never clobbers user preferences,
-and a preference can never change what the hardware is (bus, address, plugin, raw keys).
+and connection overrides are stored separately in preferences; plugin and raw keys stay in the manifest.
 See docs/driver-guide.md.
 """
 import copy
@@ -20,6 +20,7 @@ import re
 import threading
 
 import derivepy
+import hardware
 
 from paths import ROOT as HERE  # project root (roomiot/paths.py)
 DIR = os.environ.get("ROOMIOT_DRIVERS", os.path.join(HERE, "drivers"))
@@ -29,7 +30,7 @@ ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 CATEGORIES = ("temp_hum", "light", "air_quality", "generic")
-PROTOCOLS = ("i2c", "spi", "uart", "1wire", "gpio", "analog", "kernel")
+PROTOCOLS = ("i2c", "spi", "uart", "1wire", "gpio", "analog", "kernel", "usb", "serial", "ble", "mqtt", "wifi")
 DRIVER_KINDS = ("c_plugin",)
 DEVICE_TYPE = {"temp_hum": "temp_hum", "light": "light", "air_quality": "air", "generic": "generic"}
 DEFAULT_PY = "def derive(raw):\n    return {}\n"
@@ -84,6 +85,7 @@ def validate_manifest(m, did=None):
         raise DriverError("%s: category must be one of %s" % (where, ", ".join(CATEGORIES)), "category")
     if m.get("protocol") not in PROTOCOLS:
         raise DriverError("%s: protocol must be one of %s" % (where, ", ".join(PROTOCOLS)), "protocol")
+    hardware.normalize_manifest(m, where, DriverError)
     if m["protocol"] == "i2c":
         if not isinstance(m.get("bus_num"), int) or not re.match(r"^/dev/i2c-\d+$", str(m.get("bus"))):
             raise DriverError("%s: i2c needs bus (\"/dev/i2c-N\") and bus_num" % where, "bus")
@@ -260,7 +262,7 @@ def effective(sid, ms=None, prefs=None):
             src, derr, custom = default_py, "saved derive(raw) is invalid, the default is used: %s" % e, False
     items = derived_items_of(sid, pr, src, m, raw)
     der = items_as_derived(items, m) if isinstance(pr.get("derived_items"), list) else derived_list(sid, src, m, raw)
-    return {"id": sid, "derived_items": items, "derived_items_custom": isinstance(pr.get("derived_items"), list), "name": pr.get("name") or m["default_name"], "model": m["model"], "vendor": m.get("vendor", ""),
+    return {"id": sid, "hardware": hardware.effective(m, pr), "derived_items": items, "derived_items_custom": isinstance(pr.get("derived_items"), list), "name": pr.get("name") or m["default_name"], "model": m["model"], "vendor": m.get("vendor", ""),
             "category": m["category"], "color": m.get("color") or "#5b6b7a",
             "sampling": {"interval_s": iv, "min_s": int(s["min_s"]), "max_s": int(s["max_s"]), "default_s": int(s["default_s"])},
             "enabled": bool(pr.get("enabled", True)), "description": pr["description"] if isinstance(pr.get("description"), str) else (m.get("description") or ""), "order": int(pr["order"]) if isinstance(pr.get("order"), int) and not isinstance(pr.get("order"), bool) else None, "readings": raw, "derived": der,
@@ -311,11 +313,11 @@ def update_prefs(sid, patch):
         raise DriverError("no driver '%s'" % sid, "id")
     if not isinstance(patch, dict):
         raise DriverError("body must be a JSON object")
-    bad = set(patch) - {"name", "description", "sampling", "enabled", "order", "derived_py", "derived", "derived_items"}
+    bad = set(patch) - {"name", "description", "sampling", "enabled", "order", "derived_py", "derived", "derived_items", "hardware"}
     if "derived" in patch and patch["derived"] is not None:
         raise DriverError("per-sensor formulas were replaced by derived_py (def derive(raw): return {...})", "derived_py")
     if bad:
-        raise DriverError("only name, description, sampling.interval_s, enabled, derived_py and derived_items can be changed here (%s is hardware - see drivers/%s/manifest.json)"
+        raise DriverError("only name, description, sampling.interval_s, enabled, hardware, derived_py and derived_items can be changed here (%s is defined by the driver - see drivers/%s/manifest.json)"
                           % (", ".join(sorted(bad)), sid), sorted(bad)[0])
     with _lock:
         p = load_prefs()
@@ -345,6 +347,12 @@ def update_prefs(sid, patch):
             if not isinstance(iv, int) or isinstance(iv, bool) or not lo <= iv <= hi:
                 raise DriverError("sampling interval must be a whole number of seconds in %d-%d (manifest limits)" % (lo, hi), "interval_s")
             cur["sampling"] = {"interval_s": iv}
+        if "hardware" in patch:
+            hw = hardware.apply_patch(m, cur.get("hardware"), patch["hardware"], DriverError)
+            if hw:
+                cur["hardware"] = hw
+            else:
+                cur.pop("hardware", None)
         if "enabled" in patch:
             if not isinstance(patch["enabled"], bool):
                 raise DriverError("enabled must be true or false", "enabled")
@@ -616,8 +624,9 @@ def to_def(eff):
                      "decimals": dv["digits"], "color": dv["color"], "kind": "derived", "expr": "derive(raw)",
                      "text": dv["type"] == "text"})
     proto = {"type": m["protocol"]}
+    hw = eff.get("hardware") or hardware.defaults(m)
     if m["protocol"] == "i2c":
-        proto.update(bus=m["bus_num"], address=int(m["address"], 16), speed_khz=m.get("speed_khz", 100))
+        proto.update(bus=hw["bus"], address=int(hw["addr"], 16), speed_khz=m.get("speed_khz", 100))
     try:
         c = c_part(eff)
     except OSError:
@@ -626,6 +635,7 @@ def to_def(eff):
             "notes": m.get("summary", ""), "kind": "sensor", "device_type": DEVICE_TYPE.get(eff["category"], "generic"),
             "mode": "real", "protocol": proto, "pins": [], "sampling": {k: eff["sampling"][k] for k in ("interval_s", "min_s", "max_s")},
             "values": vals, "script": "", "test": {"mock": {}}, "color": eff["color"], "c": c,
+            "hardware": hardware.runtime(hw, m),
             "builtin": True, "source": "driver", "script_builtin": False, "driver": True, "enabled": eff["enabled"]}
 
 

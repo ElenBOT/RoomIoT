@@ -1,7 +1,7 @@
-//// meta {"title": "BH1750 - real, I2C (user space)", "source": "custom", "sensors": ["bh1750"], "note": "BH1750 on I2C0 (PA11 SCL / PA12 SDA), address 0x23 (ADDR pin low; 0x5c when high). Needs the i2c0 overlay and /dev/i2c-0 access (op0 in group i2c)."}
+//// meta {"title": "BH1750 - real, I2C (user space)", "source": "custom", "sensors": ["bh1750"], "note": "BH1750: bus and address are read at startup from the merged hardware configuration."}
 //// startup
-#define BUS 0
-#define ADDR 0x23           /* ADDR pin low; 0x5c when high */
+static int bus = 0;
+static int addr = 0x23;
 static int fd = -1;
 static int bh_init(void) {
     uint8_t on = 0x01, mode = 0x10;   /* power on, then continuous high-resolution mode (1 lx, 120 ms) */
@@ -11,9 +11,13 @@ static int bh_init(void) {
     return 0;
 }
 int startup(void) {
-    fd = i2c_open(BUS, ADDR);
-    if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", BUS);
-    if (bh_init()) return ctx_error("BH1750 did not ACK at 0x%02x", ADDR);
+    bus = cfg_int("bus", 0);
+    addr = cfg_int("addr", 0x23);
+    if (bus < 0 || bus > 31) return ctx_error("invalid I2C bus (expected 0-31)");
+    if (addr < 0x03 || addr > 0x77) return ctx_error("invalid I2C address (expected 0x03-0x77)");
+    fd = i2c_open(bus, addr);
+    if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", bus);
+    if (bh_init()) return ctx_error("BH1750 did not ACK at 0x%02x", addr);
     return SENSOR_OK;
 }
 //// acquire

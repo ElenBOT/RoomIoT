@@ -11,10 +11,10 @@
 
 | Sensor | Measures | Bus | Address | Plugin |
 |---|---|---|---|---|
-| AHT20 | Room temperature and humidity (**the only source of room temp/humidity**) | `/dev/i2c-1` | 0x38 | `sensord/templates/aht20_i2c.c` |
-| AHT21 | Temperature and humidity on the ENS160 combo board; kept raw, used for ENS160 compensation and comparison | `/dev/i2c-0` | 0x38 | `aht21_i2c.c` |
-| ENS160 | Air quality: eCO2, TVOC, AQI, validity | `/dev/i2c-0` | 0x52 | `ens160_i2c.c` (depends on `aht21`) |
-| BH1750 | Light (lux) | `/dev/i2c-0` | 0x23 | `bh1750_i2c.c` |
+| AHT20 | Room temperature and humidity (**the only source of room temp/humidity**) | `/dev/i2c-1` | 0x38 | `drivers/aht20/driver.c` |
+| AHT21 | Temperature and humidity on the ENS160 combo board; kept raw, used for ENS160 compensation and comparison | `/dev/i2c-0` | 0x38 | `drivers/aht21/driver.c` |
+| ENS160 | Air quality: eCO2, TVOC, AQI, validity | `/dev/i2c-0` | 0x52 | `drivers/ens160/driver.c` (depends on `aht21`) |
+| BH1750 | Light (lux) | `/dev/i2c-0` | 0x23 | `drivers/bh1750/driver.c` |
 
 All four sample every 60 s by default. Allowed range: 2-3600 s (AHT20, AHT21), 30-3600 s (BH1750, ENS160).
 

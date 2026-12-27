@@ -1,18 +1,18 @@
 # docs/driver-guide.md — adding a sensor to Room IoT (op0-roomiot)
 
 For developers and AI agents. The web UI can **not** add hardware: a new sensor is a driver
-folder plus a C plugin, added on the board. The UI (Sensors page) then only changes the
-display name, sampling interval, enabled flag and per-sensor derived readings.
+folder plus a C plugin, added on the board. The UI (Sensors page) changes the
+display name, sampling interval, enabled flag, connection settings and per-sensor derived readings.
 
 ## 1. Architecture
 
 ```
 drivers/<id>/manifest.json ──┐  (read-only hardware facts, in git)
-data/sensor_prefs.json ──────┤  (user prefs: name / interval / enabled / derived; NOT in git)
+data/sensor_prefs.json ──────┤  (user prefs: name / interval / enabled / hardware / derived; NOT in git)
                              ▼
                    roomiot/drivers.py  effective config = manifest + prefs
                              │
-sensord/templates/<x>.c ──► sensorbuild (gcc, at service start when the source changed)
+drivers/<id>/driver.c ────► sensorbuild (gcc, at service start when the source changed)
                              ▼
 sensord (C, one child process per sensor: startup() once, acquire() every interval)
                              ▼
@@ -50,9 +50,10 @@ Annotated example (`drivers/aht20/manifest.json`; comments are not allowed in th
   "category": "temp_hum",            // temp_hum | light | air_quality | generic
   "color": "#0e7490",
   "summary": "One paragraph: what it is, where it sits, what it is used for.",
-  "protocol": "i2c",                 // i2c | spi | uart | 1wire | gpio | analog | kernel
-  "bus": "/dev/i2c-1", "bus_num": 1, "speed_khz": 100,
-  "address": "0x38", "address_fixed": true,
+  "protocol": "i2c",                 // i2c | spi | uart | 1wire | gpio | analog | kernel | usb | serial | ble | mqtt | wifi
+  "speed_khz": 100,
+  "hardware": {"transport": "i2c", "bus": 1, "addr": "0x38", "wiring_note": ""},
+  "hardware_schema": {"addr_fixed": true, "addr_options": ["0x38"], "bus_range": {"min": 0, "max": 31}, "fields": {"bus": {"label": "I2C Bus", "type": "integer", "min": 0, "max": 31, "help": "Bus number 0-31 for /dev/i2c-N"}, "addr": {"label": "I2C Address", "type": "hex", "min": 3, "max": 119, "help": "7-bit hexadecimal address, e.g. 0x38"}, "wiring_note": {"label": "Wiring note", "type": "string", "max_length": 200, "optional": true, "runtime": false}}},
   "overlay": "i2c1",                 // device-tree overlay it needs (root + manual power cycle to enable)
   "pins": [                          // Orange Pi Zero 26-pin header
     {"header_pin": 17, "gpio": null,   "signal": "3V3", "wire": "VIN"},
@@ -64,7 +65,7 @@ Annotated example (`drivers/aht20/manifest.json`; comments are not allowed in th
   "sampling": {"default_s": 60, "min_s": 2, "max_s": 3600},   // the UI only allows min_s..max_s
   "driver": {
     "kind": "c_plugin",
-    "plugin_c": "sensord/templates/aht20_i2c.c",   // relative to ~/dev-frontend
+    "plugin_c": "drivers/aht20/driver.c",   // relative to ~/dev-frontend
     "template": "aht20_i2c",
     "align": false,                  // true = acquire on wall-clock multiples of the interval
     "libs": "",                      // extra -l flags, e.g. "-lgpiod"
@@ -85,13 +86,14 @@ Annotated example (`drivers/aht20/manifest.json`; comments are not allowed in th
 ```
 
 Validation (`drivers.validate_manifest`): id = folder name, category / protocol from the lists, i2c needs
-`bus` `/dev/i2c-N` + `bus_num` + `address` `0xNN`, `1 ≤ min_s ≤ default_s ≤ max_s`, `driver.kind`
+`hardware.bus` (0–31) + `hardware.addr` (`0x03`–`0x77`); legacy manifests with top-level `bus`, `bus_num` and `address` still load, `1 ≤ min_s ≤ default_s ≤ max_s`, `driver.kind`
 `c_plugin`, `plugin_c` a relative `.c` path, unique reading keys, a `derived_py` that passes the derive checks (section 4).
 An invalid manifest is skipped and listed as a warning on the Sensors page.
 
-`data/sensor_prefs.json` (written by the UI; never put hardware facts here):
+`data/sensor_prefs.json` (written by the UI; stores only user overrides):
 ```json
 {"schema_version": 1, "sensors": {"aht20": {"name": "AHT20 room sensor", "sampling": {"interval_s": 60},
+  "hardware": {"wiring_note": "30 cm lead"},
   "enabled": true, "derived_py": "def derive(raw):\n    return {\"feels_like\": ...}\n"}}}
 ```
 No `derived_py` key = the manifest default. A manifest update never overwrites prefs; if saved code
@@ -100,17 +102,17 @@ A sensor another enabled sensor depends on (`depends_on`) cannot be disabled.
 
 ## 3. The C plugin
 
-One file with two sections (see `sensord/templates/aht20_i2c.c`; API in `sensord/sensor_api.h`):
+One file with two sections (see `drivers/aht20/driver.c`; API in `sensord/sensor_api.h`):
 
 ```c
 //// meta {"title": "…", "source": "custom", "sensors": ["myid"], "note": "…"}
 //// startup
-#define BUS 1
-#define ADDR 0x44
 static int fd = -1;
 int startup(void) {                    /* once per plugin start: open the bus, check the chip, configure */
-    fd = i2c_open(BUS, ADDR);
-    if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", BUS);
+    int bus = cfg_int("bus", 1);
+    int addr = cfg_int("addr", 0x44);
+    fd = i2c_open(bus, addr);
+    if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", bus);
     return SENSOR_OK;
 }
 //// acquire
@@ -126,11 +128,25 @@ Helpers (sensor_api.h): `i2c_open / i2c_write / i2c_read / i2c_write_read`, `sle
 `ctx_set_raw`, `ctx_status("warming")`, `ctx_error(fmt, …)` (the sample is marked error and nothing is
 stored), `log_msg`, `read_file` + `json_number` (read another sensor's pool file, e.g. ENS160 ← `aht21.json`), `rnd`.
 
+### Runtime configuration
+
+Python merges the manifest's `hardware` defaults with the user's `hardware` overrides and writes the result
+as optional `key=value` pairs at the end of that sensor's line in `data/sensord/sensord.conf` (values are
+percent-encoded). `sensord` passes each pair to that plugin only, as `SENSOR_CFG_<UPPER_KEY>`.
+In `startup()`, use `cfg_int("bus", 1)` for decimal or hexadecimal integers and `cfg_str("port", "/dev/ttyUSB0")`
+for text. If a variable is missing, the supplied default is used; a malformed integer makes `cfg_int` return -1.
+When the configuration changes, `reload` restarts only the affected plugin with the new environment.
+No recompilation is needed. Changing only the wiring note does not restart the plugin.
+
+To add a USB serial, BLE or MQTT driver, declare its fields in the same `hardware` and `hardware_schema`
+blocks (see [sensors and manifests](sensors-and-manifests.md#other-transports)) and read them with these
+helpers. The driver must implement the transport itself; the bundled drivers currently use I2C.
+
 Steps to add sensor `myid`:
 1. Wire it (3V3, GND, bus pins) and make sure the bus exists (`ls /dev/i2c-*`, `i2cdetect -y N`).
    A new bus / overlay needs root (`/boot/armbianEnv.txt`) and a **manual power cycle — never run
    `sudo reboot` on this board; tell the user to power-cycle it**.
-2. Write `sensord/templates/myid_i2c.c` (startup / acquire as above; keys = manifest readings).
+2. Write `drivers/myid/driver.c` (startup / acquire as above; keys = manifest readings). Generic starting points are in `sensord/templates/`.
 3. Write `drivers/myid/manifest.json` (section 2).
 4. Check: `python3 -c "import drivers; print(drivers.manifests()[1])"` (warnings) and `python3 tests/test_drivers.py`
    (update its expected driver list).
@@ -140,7 +156,7 @@ Steps to add sensor `myid`:
 6. Verify: `cat /run/sensor_ctx/myid.json`, `curl -s localhost:8080/hub/drivers/myid`,
    `sqlite3 data/sensord/history.db "select * from readings where ref like 'myid.%' order by ts desc limit 5"`.
 7. The sensor now shows on Home (row → `sensors.html?id=myid`), on the Sensors page (interval, enabled,
-   derive) and as `myid.<key>` readings for user pages. Commit `drivers/myid/` and the `.c` file.
+   derive) and as `myid.<key>` readings for user pages. Commit `drivers/myid/`.
 
 To change an existing plugin: edit its `.c` file and restart the service (same rebuild rule).
 sensord is the only owner of the I²C buses: never read a sensor from a second program.

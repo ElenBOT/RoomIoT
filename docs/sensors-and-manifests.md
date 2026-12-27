@@ -2,7 +2,7 @@
 
 ## Driver folder
 
-Each sensor is a folder `drivers/<id>/` with a `manifest.json`. The folder name is the sensor id
+Each sensor is a self-contained folder `drivers/<id>/` with a `manifest.json` and, for the bundled drivers, a `driver.c` containing `startup()` and `acquire()`. Generic starting points remain in `sensord/templates/`. The folder name is the sensor id
 (lowercase letters, digits and `_`). At service start the app scans these folders. An invalid manifest is
 skipped and shown as a warning on Manage sensors.
 
@@ -12,7 +12,7 @@ Two layers make the effective sensor configuration (`roomiot/drivers.py`):
 
 | Layer | File | Who writes it |
 |---|---|---|
-| Hardware facts | `drivers/<id>/manifest.json` | Developer, on the board (in git) |
+| Driver package: chip specification, default connections, raw readings, default derived readings and C plugin | `drivers/<id>/manifest.json`, `drivers/<id>/driver.c` | Developer (in git) |
 | User settings | `data/sensor_prefs.json` | Web UI (not in git) |
 
 ## `manifest.json` fields
@@ -25,11 +25,12 @@ Two layers make the effective sensor configuration (`roomiot/drivers.py`):
 | `default_name` | Name shown until the user renames the sensor |
 | `category` | `temp_hum`, `light`, `air_quality` or `generic` |
 | `summary`, `notes`, `datasheet_notes` | Texts shown in the About popups of Manage sensors |
-| `protocol` | `i2c`, `spi`, `uart`, `1wire`, `gpio`, `analog`, `kernel` |
-| `bus`, `bus_num`, `speed_khz` | e.g. `/dev/i2c-1`, 1, 100 |
-| `address`, `address_fixed` | I2C address, e.g. `"0x38"` |
+| `protocol` | `i2c`, `spi`, `uart`, `1wire`, `gpio`, `analog`, `kernel`, `usb`, `serial`, `ble`, `mqtt`, `wifi` |
+| `hardware` | Default connection values, e.g. `{"transport": "i2c", "bus": 1, "addr": "0x38", "wiring_note": ""}` |
+| `hardware_schema` | Editable fields and constraints: `fields` (`integer`, `hex` or `string`), `addr_fixed`, `addr_options`, `bus_range` |
+| `speed_khz` | I2C bus speed, e.g. 100 |
 | `overlay` | Device-tree overlay the bus needs, e.g. `i2c1` |
-| `pins` | List of `{header_pin, gpio, signal, wire / bus_fn}` for the wiring table |
+| `pins` | Reference wiring for the default connection: list of `{header_pin, gpio, signal, wire / bus_fn}` for the wiring table |
 | `supply_v` | Supply voltage |
 | `sampling` | `{default_s, min_s, max_s}`; the UI only allows min_s..max_s |
 | `driver` | `{kind: "c_plugin", plugin_c, template, align, libs, depends_on, pool_file}` |
@@ -47,11 +48,48 @@ Short example (see `drivers/bh1750/manifest.json` for a full one):
   "default_name": "BH1750 light",
   "category": "light",
   "protocol": "i2c",
-  "bus": "/dev/i2c-0",
-  "bus_num": 0,
-  "address": "0x23",
+  "hardware": {
+    "transport": "i2c",
+    "bus": 0,
+    "addr": "0x23",
+    "wiring_note": ""
+  },
+  "hardware_schema": {
+    "addr_fixed": false,
+    "addr_options": [
+      "0x23",
+      "0x5C"
+    ],
+    "bus_range": {
+      "min": 0,
+      "max": 31
+    },
+    "fields": {
+      "bus": {
+        "label": "I2C Bus",
+        "type": "integer",
+        "min": 0,
+        "max": 31,
+        "help": "Bus number 0-31 for /dev/i2c-N"
+      },
+      "addr": {
+        "label": "I2C Address",
+        "type": "hex",
+        "min": 3,
+        "max": 119,
+        "help": "7-bit hexadecimal address, e.g. 0x38"
+      },
+      "wiring_note": {
+        "label": "Wiring note",
+        "type": "string",
+        "max_length": 200,
+        "optional": true,
+        "runtime": false
+      }
+    }
+  },
   "sampling": {"default_s": 60, "min_s": 30, "max_s": 3600},
-  "driver": {"kind": "c_plugin", "plugin_c": "sensord/templates/bh1750_i2c.c", "depends_on": []},
+  "driver": {"kind": "c_plugin", "plugin_c": "drivers/bh1750/driver.c", "depends_on": []},
   "readings": [{"key": "lux", "label": "Light", "unit": "lx", "digits": 0}]
 }
 ```
@@ -60,9 +98,47 @@ The full reference and the C plugin skeleton are in [`driver-guide.md`](driver-g
 
 ## `data/sensor_prefs.json`
 
-Per sensor: `name`, `description`, `sampling.interval_s`, `enabled`, `order`, and the derived readings
+Per sensor: `name`, `description`, `sampling.interval_s`, `enabled`, `order`, `hardware`, and the derived readings
 (`derived_items`: list of `{key, label, unit, code}`, or the older single `derived_py`).
-Only these can be changed through the API; hardware facts are rejected.
+Only these can be changed through the API. The driver manifest itself is never written by the web UI.
+
+## Connection overrides
+
+`PUT /hub/drivers/<id>/prefs` accepts a partial `hardware` object, for example:
+
+```json
+{"hardware": {"bus": 1, "addr": "0x38", "wiring_note": "Header I2C1"}}
+```
+
+Only values that differ from the driver defaults are stored. Missing values use the manifest defaults, so
+existing installations need no migration. Send `{"hardware": null}` to reset all connection settings, or set
+one field to `null` to reset that field. `GET /hub/drivers` returns the effective `hardware`,
+`hardware_defaults`, `hardware_schema` and `warnings` for each sensor, plus `available_i2c_buses`.
+
+- **Errors (HTTP 400, nothing saved):** a bus that is not a whole number from 0 to 31, a malformed address,
+  or an address outside the 7-bit range 0x03–0x77.
+- **Warnings (saved, but shown to the user):** the I2C device does not exist, the address differs from a
+  fixed or supported address of the chip, or another enabled sensor uses the same bus and address.
+
+The Hardware section of Manage sensors shows these fields as text boxes, with live errors and warnings.
+Saving a connection change regenerates `data/sensord/sensord.conf` and reloads `sensord`.
+
+## Other transports
+
+The same `hardware` dictionary can describe other connections. Declare the default values in `hardware`
+and each editable field in `hardware_schema.fields`; the backend validates them and the Sensors page renders
+them without transport-specific code. For example:
+
+| Transport | Example `hardware` fields |
+|---|---|
+| I2C (implemented) | `bus`, `addr` |
+| USB serial | `port` (`/dev/ttyUSB0`), `baud` |
+| BLE | `mac`, `uuid` |
+| WiFi / MQTT | `broker`, `topic` |
+
+USB, BLE and MQTT drivers are not included yet: the driver itself must implement that communication.
+Field keys are lowercase letters, digits and `_`; values are strings or integers. Set `"runtime": false` on a
+field that is only informational, as with `wiring_note`. Do not store passwords or other secrets in a manifest.
 
 ## Derived readings: `def derive(raw)`
 

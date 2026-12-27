@@ -1,15 +1,19 @@
-//// meta {"title": "ENS160 - real, I2C (user space)", "source": "custom", "sensors": ["ens160"], "note": "ENS160 on I2C0 (PA11 SCL / PA12 SDA), address 0x52 (ADD low; 0x53 when high). Feeds the AHT21 reading (sensor_ctx) into TEMP_IN / RH_IN for compensation. Warm-up: ~3 min after power-on, the first hour of a new chip is 'initial start-up'."}
+//// meta {"title": "ENS160 - real, I2C (user space)", "source": "custom", "sensors": ["ens160"], "note": "ENS160: bus and address are read at startup from the merged hardware configuration. Uses the AHT21 reading for compensation. Warm-up: ~3 min after power-on."}
 //// startup
-#define BUS 0
-#define ADDR 0x52
+static int bus = 0;
+static int addr = 0x52;
 /* t92u: the pool dir comes from sensord (SENSOR_CTX_DIR, /run/sensor_ctx under room-iot.service) */
 #define AHT_FILE "aht21.json"
 static int fd = -1;
 int startup(void) {
-    fd = i2c_open(BUS, ADDR);
-    if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", BUS);
+    bus = cfg_int("bus", 0);
+    addr = cfg_int("addr", 0x52);
+    if (bus < 0 || bus > 31) return ctx_error("invalid I2C bus (expected 0-31)");
+    if (addr < 0x03 || addr > 0x77) return ctx_error("invalid I2C address (expected 0x03-0x77)");
+    fd = i2c_open(bus, addr);
+    if (fd < 0) return ctx_error("cannot open /dev/i2c-%d", bus);
     uint8_t reg = 0x00, id[2];
-    if (i2c_write_read(fd, &reg, 1, id, 2)) return ctx_error("ENS160 did not ACK at 0x%02x", ADDR);
+    if (i2c_write_read(fd, &reg, 1, id, 2)) return ctx_error("ENS160 did not ACK at 0x%02x", addr);
     if ((id[0] | id[1] << 8) != 0x0160) return ctx_error("PART_ID 0x%04x, not an ENS160", id[0] | id[1] << 8);
     uint8_t mreg = 0x10, mode = 0;
     if (i2c_write_read(fd, &mreg, 1, &mode, 1)) return ctx_error("cannot read OPMODE");

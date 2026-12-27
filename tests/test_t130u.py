@@ -39,7 +39,7 @@ def csv_cols(text):
 
 class TestT130uEns160(unittest.TestCase):
     def test_plugin_waits_for_same_cycle_aht21(self):
-        src = (ROOT / "sensord" / "templates" / "ens160_i2c.c").read_text(encoding="utf-8")
+        src = (ROOT / "drivers" / "ens160" / "driver.c").read_text(encoding="utf-8")
         self.assertIn("AHT_WAIT_MS", src)
         self.assertIn("sleep_ms(AHT_POLL_MS)", src)
         self.assertIn("now_s() - ts < fresh_s", src)
@@ -49,7 +49,7 @@ class TestT130uEns160(unittest.TestCase):
             self.assertIn("AHT_WAIT_MS", built.read_text(encoding="utf-8"), "running build lacks the t130u wait")
 
     def test_wait_is_bounded(self):
-        src = (ROOT / "sensord" / "templates" / "ens160_i2c.c").read_text(encoding="utf-8")
+        src = (ROOT / "drivers" / "ens160" / "driver.c").read_text(encoding="utf-8")
         m = re.search(r"#define AHT_WAIT_MS (\d+)", src)
         self.assertTrue(m)
         self.assertLessEqual(int(m.group(1)), 5000)      # well below the 10 s acquire timeout

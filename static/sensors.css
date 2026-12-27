@@ -150,3 +150,17 @@ body[data-page="sensors"] .pe-main.pe-manager{margin:10px 0;padding:0 10px}
 .sd-about-body .sd-about-ul li::marker{color:var(--muted)}
 .pe-card-head .sd-about{margin-left:auto}
 .pe-card-head .pe-add-row .sd-about{margin-left:0}
+
+/* Editable connection settings */
+.sd-hw-editor{margin:4px 0 12px}
+.sd-hw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sd-hw-grid .sd-hw-wide{grid-column:1/-1}
+.sd-sec .sd-hw-grid input.sd-hw-invalid{border-color:#dc2626;box-shadow:0 0 0 1px #dc2626}
+.sd-sec .sd-hw-grid input.sd-hw-caution{border-color:#d97706;box-shadow:0 0 0 1px #d97706}
+.sd-hw-banner{margin:8px 0;padding:8px 10px;border:1px solid;border-radius:5px;font-size:.84rem;overflow-wrap:anywhere}
+.sd-hw-banner ul{margin:4px 0 0;padding-left:20px}
+.sd-hw-error{background:#fef2f2;border-color:#fca5a5;color:#991b1b}
+.sd-hw-warning{background:#fffbeb;border-color:#fcd34d;color:#92400e}
+.sd-hw-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+#sdSaveBtn:disabled,#sdHwSave:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:760px){.sd-hw-grid{grid-template-columns:minmax(0,1fr)}}
