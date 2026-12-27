@@ -1205,10 +1205,8 @@ function renderCatalog(){
     b.onclick=()=>{ ADD_CAT=c.key; renderCatalog(); };
     side.appendChild(b);
   }
-  const cat=CATALOG_CATS.find(c=>c.key===ADD_CAT);
-  main.appendChild(el("h4","sd-cat-title",cat?cat.label:""));
   const list=(POOL||[]).filter(e=>catalogCategory(e)===ADD_CAT);
-  if(!list.length){ main.appendChild(el("p","hm-hint","No drivers in this category.")); return; }
+  if(!list.length){ main.appendChild(el("p","hm-hint","None")); return; }
   const grid=el("div","sd-drv-grid");
   for(const e of list){
     const card=el("button","sd-drv-card"); card.type="button"; card.dataset.driver=e.driver_id;
@@ -1217,11 +1215,6 @@ function renderCatalog(){
     top.appendChild(el("b","sd-drv-model",e.model));
     top.appendChild(el("span","sd-drv-badge",PROTO_LABELS[e.transport]||String(e.transport||"").toUpperCase()));
     card.appendChild(top);
-    if(e.vendor) card.appendChild(el("span","sd-drv-vendor",e.vendor));
-    if(e.summary) card.appendChild(el("span","sd-drv-sum",e.summary));
-    const reads=(e.readings||[]).map(r=>r.label+(r.unit?" ("+r.unit+")":"")).join(", ");
-    if(reads) card.appendChild(el("span","sd-drv-reads",reads));
-    const act=el("span","sd-drv-add","+ Add"); card.appendChild(act);
     card.onclick=()=>addFromCatalog(e.driver_id);
     grid.appendChild(card);
   }
@@ -1241,7 +1234,7 @@ async function addFromCatalog(driverId){
   try{ history.replaceState(null,"","sensors.html?id="+encodeURIComponent(id)); }catch(err){}
   if(G.RoomSensors) G.RoomSensors.load(true);
   await load(true);
-  setMsg("sdSaveMsg","Added "+id+" (off). Rename it in General and set Communication, then turn it on with the power button beside General.","ok");
+  setMsg("sdSaveMsg","Added "+id+" (off)","ok");
 }
 async function openAdd(){
   if(!(await confirmLeave())) return;
