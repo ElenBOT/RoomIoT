@@ -9,8 +9,6 @@
   let rendering = false;
   let MO = null;
 
-  const IC_UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg>';
-  const IC_DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M6 13l6 6 6-6"></path></svg>';
   const IC_EYE_ON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
   const IC_EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"></path><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"></path><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5.5c6.2 0 10 6.5 10 6.5a17 17 0 0 1-3.4 4.2"></path><path d="M6.2 7.1A17.2 17.2 0 0 0 2 12s3.8 6.5 10 6.5c1.5 0 2.9-.3 4.1-.9"></path></svg>';
 
@@ -81,7 +79,7 @@
     if (ac) nav.appendChild(ac);
   }
 
-  async function saveNav(focusId, focusSel) {
+  async function saveNav(focusId) {
     if (!PAGES) return;
     const body = { pages: PAGES.map((p, i) => ({ id: p.id, visible: !(p.nav && p.nav.visible === false), order: i + 1 })) };
     try {
@@ -96,22 +94,28 @@
       paint();
       syncTopNav();
       setPageMsg("", "");
-      if (focusId && focusSel) {
-        const b = document.querySelector('#gridPages [data-page-id="' + focusId + '"] ' + focusSel);
-        if (b && !b.disabled) b.focus();
-      }
+      if (focusId && window.RoomReorder) window.RoomReorder.focusGrip($("gridPages"), focusId);
     } catch (e) {
       setPageMsg("Could not save dashboard order: " + e.message, "bad");
     }
   }
 
-  function movePage(idx, delta) {
-    const j = idx + delta;
-    if (!PAGES || j < 0 || j >= PAGES.length) return;
-    const movedId = PAGES[idx].id;
-    [PAGES[idx], PAGES[j]] = [PAGES[j], PAGES[idx]];
+  /* t207u: new id order from the 6-dot drag handle (or arrow keys on it), saved with PUT /hub/pages/nav */
+  function applyPageOrder(ids, focusId) {
+    if (!PAGES || !ids) return;
+    const m = new Map(PAGES.map((p) => [p.id, p]));
+    PAGES = ids.map((id) => m.get(id)).filter(Boolean);
     paint();
-    saveNav(movedId, delta < 0 ? ".hm-pg-up" : ".hm-pg-dn");
+    saveNav(focusId);
+  }
+  function pageGrip(p) {
+    const R = window.RoomReorder;
+    if (!R) return null;
+    const ids = () => PAGES.map((x) => x.id);
+    return R.makeGrip(p.title || p.id,
+      (e) => R.start(e, e.currentTarget.closest(".hm-li"), { container: $("gridPages"), itemSelector: ".hm-li[data-reorder-id]",
+        onDrop: (from, to, before) => applyPageOrder(R.moveId(ids(), from, to, before)) }),
+      (delta) => applyPageOrder(R.stepId(ids(), p.id, delta), p.id));
   }
 
   function toggleVisible(idx) {
@@ -120,7 +124,7 @@
     const vis = !(p.nav && p.nav.visible === false);
     p.nav = Object.assign({}, p.nav, { visible: !vis });
     paint();
-    saveNav(p.id, ".hm-pg-show");
+    saveNav(null);
   }
 
   function iconBtn(cls, svg, title, aria) {
@@ -139,6 +143,8 @@
     const r = document.createElement("div");
     r.className = "hm-li hm-li-page " + info.cls + (vis ? "" : " is-hidden-nav");
     r.dataset.pageId = p.id;
+    r.dataset.reorderId = p.id;   /* t207u */
+    r.classList.add("rl-drag");
     r.dataset.pageStatus = info.text;
 
     const a = document.createElement("a");
@@ -171,15 +177,7 @@
     const act = document.createElement("div");
     act.className = "hm-li-act";
 
-    // Exact 5 icon-only buttons in order: up, down, show, download, >
-    const up = iconBtn("hm-pg-up", IC_UP, "Move up", "Move " + p.title + " up");
-    up.disabled = idx === 0;
-    up.onclick = () => movePage(idx, -1);
-
-    const dn = iconBtn("hm-pg-dn", IC_DN, "Move down", "Move " + p.title + " down");
-    dn.disabled = idx === total - 1;
-    dn.onclick = () => movePage(idx, 1);
-
+    // t207u: order is changed with the 6-dot drag handle at the left of the row; buttons: show, download, >
     const sh = iconBtn("hm-pg-show" + (vis ? " is-on" : ""), vis ? IC_EYE_ON : IC_EYE_OFF,
       vis ? "Shown in top bar (click to hide)" : "Hidden from top bar (click to show)",
       (vis ? "Hide " : "Show ") + p.title + " in top bar");
@@ -199,7 +197,9 @@
     ed.setAttribute("aria-label", "Edit " + p.title);
     ed.textContent = "\u203a";
 
-    act.append(up, dn, sh, dl, ed);
+    act.append(sh, dl, ed);
+    const grip = pageGrip(p);
+    if (grip) r.appendChild(grip);
     r.append(a, val, st, act);
     return r;
   }
@@ -207,6 +207,7 @@
   function paint() {
     const grid = $("gridPages");
     if (!grid || !PAGES) return;
+    if (window.RoomReorder && window.RoomReorder.isDragging()) return;   /* t207u: don't rebuild rows mid-drag */
     rendering = true;
     if (MO) MO.disconnect();
     grid.textContent = "";

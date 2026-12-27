@@ -194,8 +194,6 @@ function sensorRow(sd,now){
 /* t141u: Home Sensors section backed by /hub/drivers (persisted order, enable toggle, download modal, MB/mo) */
 let DRIVERS = null;
 let DRIVERS_FAILED = false;   // t141u-b
-const H_IC_UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg>';
-const H_IC_DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M6 13l6 6 6-6"></path></svg>';
 const H_IC_PWR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"></path><path d="M6.8 6.8a8 8 0 1 0 10.4 0"></path></svg>';
 
 function setSensMsg(txt, cls){
@@ -212,7 +210,10 @@ async function loadDriversHome(){
     else DRIVERS_FAILED = true;
   }catch(_){ DRIVERS_FAILED = true; }
 }
-async function saveDriverOrder(focusSid, focusSel){
+function reordering(){ return !!(window.RoomReorder && window.RoomReorder.isDragging()); }
+/* t207u: apply a new id order (from the 6-dot drag handle) and persist it with the existing endpoint */
+function reorderByIds(list, ids){ const m=new Map(list.map(x=>[x.id,x])); return ids.map(id=>m.get(id)).filter(Boolean); }
+async function saveDriverOrder(focusSid){
   if(!DRIVERS) return;
   try{
     const r = await fetch("/hub/drivers/order", {
@@ -224,19 +225,22 @@ async function saveDriverOrder(focusSid, focusSel){
     if(Array.isArray(j.drivers)) DRIVERS = j.drivers;
     setSensMsg("", "");
     renderCards();
-    if(focusSid && focusSel){
-      const b = document.querySelector('#gridSensors [data-sensor="'+focusSid+'"] '+focusSel);
-      if(b && !b.disabled) b.focus();
-    }
+    if(focusSid && window.RoomReorder) window.RoomReorder.focusGrip($("#gridSensors"), focusSid);
   }catch(e){ setSensMsg("Could not save sensor order: "+e.message, "bad"); }
 }
-function moveDriver(idx, delta){
-  const j = idx + delta;
-  if(!DRIVERS || j < 0 || j >= DRIVERS.length) return;
-  const sid = DRIVERS[idx].id;
-  [DRIVERS[idx], DRIVERS[j]] = [DRIVERS[j], DRIVERS[idx]];
+function applyDriverOrder(ids, focusSid){
+  if(!DRIVERS || !ids) return;
+  DRIVERS = reorderByIds(DRIVERS, ids);
   renderCards();
-  saveDriverOrder(sid, delta < 0 ? ".hm-sn-up" : ".hm-sn-dn");
+  saveDriverOrder(focusSid);
+}
+function driverGrip(drv){
+  const R = window.RoomReorder; if(!R) return null;
+  const ids = () => DRIVERS.map(d=>d.id);
+  return R.makeGrip(drv.name || drv.id,
+    (e) => R.start(e, e.currentTarget.closest(".hm-li"), {container: $("#gridSensors"), itemSelector: ".hm-li[data-reorder-id]",
+      onDrop: (from, to, before) => applyDriverOrder(R.moveId(ids(), from, to, before))}),
+    (delta) => applyDriverOrder(R.stepId(ids(), drv.id, delta), drv.id));
 }
 async function toggleDriverEnabled(drv){
   const next = !drv.enabled;
@@ -272,7 +276,7 @@ function driverLiveText(drv){
 function driverSensorRow(drv, idx, total){
   const st = drv.status || (drv.enabled ? "unknown" : "disabled");
   const r = el("div", "hm-li hm-li-sens st-" + st + (drv.enabled ? "" : " is-disabled"));
-  r.dataset.dev = drv.id; r.dataset.sensor = drv.id;
+  r.dataset.dev = drv.id; r.dataset.sensor = drv.id; r.dataset.reorderId = drv.id; r.classList.add("rl-drag");
 
   const a = el("a", "hm-li-a"); a.href = sensorPage(drv.id);
   a.appendChild(el("b", "hm-li-model", drv.name || drv.model || drv.id));
@@ -297,13 +301,7 @@ function driverSensorRow(drv, idx, total){
     const b = el("button", "hm-ic-btn " + cls); b.type = "button"; b.title = title;
     b.setAttribute("aria-label", aria || title); b.innerHTML = svg; return b;
   };
-  // Exact 4 icon-only buttons in order: move up, move down, enable, download
-  const up = mk("hm-sn-up", H_IC_UP, "Move up", "Move " + drv.name + " up");
-  up.disabled = idx === 0; up.onclick = () => moveDriver(idx, -1);
-
-  const dn = mk("hm-sn-dn", H_IC_DN, "Move down", "Move " + drv.name + " down");
-  dn.disabled = idx === total - 1; dn.onclick = () => moveDriver(idx, 1);
-
+  // t207u: order is changed with the 6-dot drag handle at the left of the row; buttons: enable, download
   const en = mk("hm-sn-en" + (drv.enabled ? " is-on" : ""), H_IC_PWR,
     drv.enabled ? "Enabled (click to stop sampling)" : "Disabled (click to enable sampling)",
     (drv.enabled ? "Disable " : "Enable ") + drv.name);
@@ -321,7 +319,9 @@ function driverSensorRow(drv, idx, total){
   go.setAttribute("aria-label", "Open " + (drv.name || drv.id));
   go.textContent = "\u203a";
 
-  act.append(up, dn, en, dl, go);
+  act.append(en, dl, go);
+  const grip = driverGrip(drv);
+  if(grip) r.appendChild(grip);
   r.append(a, val, c, act);
   return r;
 }
@@ -341,7 +341,7 @@ async function loadControllers(){
     if(r.ok && j && Array.isArray(j.controllers)){ CTLS=j.controllers; renderControllers(); }
   }catch(_){}
 }
-async function saveControllers(body, focusId, focusSel, errText){
+async function saveControllers(body, focusId, errText){
   try{
     const r=await fetch("/hub/controllers",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));
@@ -351,21 +351,27 @@ async function saveControllers(body, focusId, focusSel, errText){
     renderControllers();
     if(N() && typeof N().refreshUnifiedNav==="function") N().refreshUnifiedNav();   /* t152u: hidden controls leave the top bar */
 
-    if(focusId && focusSel){ const b=document.querySelector('#gridCtl [data-ctl="'+focusId+'"] '+focusSel); if(b && !b.disabled) b.focus(); }
+    if(focusId && window.RoomReorder) window.RoomReorder.focusGrip($("#gridCtl"), focusId);
   }catch(e){ setCtlMsg((errText||"Could not save controls: ")+e.message,"bad"); await loadControllers(); }
 }
-function moveController(idx, delta){
-  const j=idx+delta;
-  if(!CTLS || j<0 || j>=CTLS.length) return;
-  const id=CTLS[idx].id;
-  [CTLS[idx], CTLS[j]]=[CTLS[j], CTLS[idx]];
+function applyControllerOrder(ids, focusId){
+  if(!CTLS || !ids) return;
+  CTLS = reorderByIds(CTLS, ids);
   renderControllers();
-  saveControllers({order:CTLS.map(c=>c.id)}, id, delta<0?".hm-ct-up":".hm-ct-dn", "Could not save control order: ");
+  saveControllers({order:CTLS.map(c=>c.id)}, focusId, "Could not save control order: ");
+}
+function controllerGrip(c){
+  const R = window.RoomReorder; if(!R) return null;
+  const ids = () => CTLS.map(x=>x.id);
+  return R.makeGrip(c.name || c.id,
+    (e) => R.start(e, e.currentTarget.closest(".hm-li"), {container: $("#gridCtl"), itemSelector: ".hm-li[data-reorder-id]",
+      onDrop: (from, to, before) => applyControllerOrder(R.moveId(ids(), from, to, before))}),
+    (delta) => applyControllerOrder(R.stepId(ids(), c.id, delta), c.id));
 }
 function toggleControllerVisible(c){
   c.visible = c.visible===false;
   renderControllers();
-  saveControllers({id:c.id, visible:c.visible}, c.id, ".hm-ct-show", "Could not save control visibility: ");
+  saveControllers({id:c.id, visible:c.visible}, null, "Could not save control visibility: ");
 }
 function ctlStateText(c){
   const d=c.detail;
@@ -379,7 +385,7 @@ function ctlStateText(c){
 function controllerRow(c, idx, total){
   const st=c.status||"unknown";
   const vis=c.visible!==false;
-  const r=el("div","hm-li hm-li-page hm-li-ctl st-"+st+(vis?"":" is-hidden-nav")); r.dataset.ctl=c.id;
+  const r=el("div","hm-li hm-li-page hm-li-ctl st-"+st+(vis?"":" is-hidden-nav")); r.dataset.ctl=c.id; r.dataset.reorderId=c.id; r.classList.add("rl-drag");
   const href="controllers.html?id="+encodeURIComponent(c.id);
   const a=el("a","hm-li-a"); a.href=href;
   a.appendChild(el("b","hm-li-model",c.name||c.default_name||c.id));
@@ -390,19 +396,18 @@ function controllerRow(c, idx, total){
   const sc=el("div","hm-li-st"); sc.appendChild(el("span","hm-badge st-"+st, CTL_STATUS[st]||st)); r.appendChild(sc);
   const act=el("div","hm-li-act");
   const mk=(cls,svg,title,aria)=>{ const b=el("button","hm-ic-btn "+cls); b.type="button"; b.title=title; b.setAttribute("aria-label",aria||title); b.innerHTML=svg; return b; };
-  const up=mk("hm-ct-up",H_IC_UP,"Move up","Move "+c.name+" up"); up.disabled=idx===0; up.onclick=()=>moveController(idx,-1);
-  const dn=mk("hm-ct-dn",H_IC_DN,"Move down","Move "+c.name+" down"); dn.disabled=idx===total-1; dn.onclick=()=>moveController(idx,1);
   const sh=mk("hm-ct-show"+(vis?" is-on":""), vis?H_IC_EYE_ON:H_IC_EYE_OFF, vis?"Shown on Home (click to hide)":"Hidden on Home (click to show)", (vis?"Hide ":"Show ")+c.name+" on Home");
   sh.setAttribute("aria-pressed", vis?"true":"false"); sh.onclick=()=>toggleControllerVisible(c);
   /* empty placeholder where Download is on the Sensors / Pages rows (keeps the columns aligned) */
   const ph=el("span","hm-ic-btn hm-ic-ph"); ph.setAttribute("aria-hidden","true");
   const go=el("a","hm-li-chev hm-li-edit"); go.href=href; go.title="Manage "+c.name; go.setAttribute("aria-label","Manage "+c.name); go.textContent="\u203a";
-  act.append(up,dn,sh,ph,go);
+  act.append(sh,ph,go);
   r.appendChild(act);
+  const grip=controllerGrip(c); if(grip) r.insertBefore(grip, r.firstChild);   /* t207u: handle at the far left */
   return r;
 }
 function renderControllers(){
-  const gc=$("#gridCtl"); if(!gc || !CTLS) return;
+  const gc=$("#gridCtl"); if(!gc || !CTLS || reordering()) return;
   gc.textContent="";
   if(!CTLS.length){ gc.appendChild(el("p","hm-li-empty","No controls.")); return; }
   CTLS.forEach((c,i)=>gc.appendChild(controllerRow(c,i,CTLS.length)));
@@ -410,7 +415,7 @@ function renderControllers(){
 
 function renderCards(){
   const now=Math.floor(Date.now()/1000), r=reg();
-  const gs=$("#gridSensors"), gc=$("#gridCtl"); if(!gs||!gc) return;
+  const gs=$("#gridSensors"), gc=$("#gridCtl"); if(!gs||!gc || reordering()) return;   /* t207u: don't rebuild rows mid-drag */
   gs.textContent=""; renderControllers();   /* t150u */
   let w=0,s=0,d=0;
   for(const dev of N().sorted(r)){

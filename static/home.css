@@ -288,3 +288,20 @@ details.hm-fold[open]>summary .hm-h::before{transform:rotate(90deg)}
   .hm-li-ctl .hm-li-st{width:104px}
 }
 .hm-badge.st-wired{color:var(--muted)}
+
+/* t207u: Home Sensors / Dashboards / Controls rows — 6-dot drag handle at the left replaces the
+   up/down arrow buttons, so the action column holds enable/show, download (or its placeholder), > */
+.hm-li-sens,.hm-li-page,.hm-li-ctl{grid-template-columns:auto minmax(0,1.2fr) minmax(0,.9fr) 118px 110px;gap:10px}
+.hm-li-sens>.pe-grip,.hm-li-page>.pe-grip,.hm-li-ctl>.pe-grip{align-self:center}
+.hm-li-sens .hm-li-act,.hm-li-page .hm-li-act,.hm-li-ctl .hm-li-act{grid-template-columns:repeat(2,28px) 24px;width:110px}
+@media (max-width:760px){
+  .hm-li-sens,.hm-li-page,.hm-li-ctl{grid-template-columns:auto minmax(0,1fr) 118px;gap:4px 8px}
+  .hm-li-sens>.pe-grip,.hm-li-page>.pe-grip,.hm-li-ctl>.pe-grip{grid-column:1;grid-row:1 / span 2}
+  .hm-li-sens .hm-li-a,.hm-li-page .hm-li-a,.hm-li-ctl .hm-li-a{grid-column:2;grid-row:1}
+  .hm-li-sens .hm-li-val,.hm-li-page .hm-li-val,.hm-li-ctl .hm-li-val{grid-column:2;grid-row:2}
+  .hm-li-sens .hm-li-st,.hm-li-page .hm-li-st,.hm-li-ctl .hm-li-st{grid-column:3;grid-row:1 / span 2;align-items:flex-end}
+  .hm-li-sens .hm-li-act,.hm-li-page .hm-li-act,.hm-li-ctl .hm-li-act{grid-column:1 / -1;grid-row:3;justify-content:end;margin-top:2px;width:100%}
+}
+@media (max-width:420px){
+  .hm-li-sens,.hm-li-page,.hm-li-ctl{grid-template-columns:auto minmax(0,1fr) 104px}
+}

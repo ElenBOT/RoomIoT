@@ -383,7 +383,7 @@ def set_order(order_ids):
             cur = dict(p["sensors"].get(sid) or {})
             cur["order"] = idx + 1
             p["sensors"][sid] = cur
-        save_prefs(p)
+        _write_prefs(p)
     return effective_all()
 
 

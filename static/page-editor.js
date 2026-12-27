@@ -2121,9 +2121,31 @@
     const bad = deps.filter((sid) => !PAGE_STATUS[sid] || PAGE_STATUS[sid].status !== "working");
     return bad.length ? { cls: "st-issue", text: "sensor issue" } : { cls: "st-ready", text: "ready" };
   }
+  /* t207u: sidebar order via the 6-dot drag handle, persisted with PUT /hub/pages/nav (same as Home Dashboards) */
+  async function saveSidebarOrder(ids, focusId) {
+    const R = G.RoomReorder;
+    if (!Array.isArray(PAGE_LIST) || !ids) return;
+    const m = new Map(PAGE_LIST.map((p) => [p.id, p]));
+    PAGE_LIST = ids.map((id) => m.get(id)).filter(Boolean);
+    renderPageList();
+    const body = { pages: PAGE_LIST.map((p, i) => ({ id: p.id, visible: !(p.nav && p.nav.visible === false), order: i + 1 })) };
+    try {
+      const r = await fetch("/hub/pages/nav", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+      await refreshPageList();
+    } catch (e) {
+      setStatus("Could not save dashboard order: " + e.message, "err");
+      await refreshPageList();
+    }
+    if (focusId && R) R.focusGrip($("pePageList"), focusId);
+  }
+
   function renderPageList() {
     const box = $("pePageList");
     if (!box) return;
+    const R = G.RoomReorder;
+    if (R && R.isDragging()) return;   /* don't rebuild rows mid-drag */
     box.innerHTML = "";
     const mk = (id, title, sub, st, on, draft, third) => {
       const b = document.createElement("button");
@@ -2145,7 +2167,17 @@
         mc + " metric" + (mc === 1 ? "" : "s") + " · " + cc + " plot" + (cc === 1 ? "" : "s"),
         pageStatusOf(p), !state.isNew && p.id === PAGE_ID, false, p.id);
       b.addEventListener("click", async () => { if (!state.isNew && p.id === PAGE_ID) return; if (!(await peConfirmLeave())) return; openPage(p.id, true); });
-      box.appendChild(b);
+      if (R) {
+        const row = document.createElement("div");
+        row.className = "rl-row pe-pli-row rl-drag"; row.dataset.reorderId = p.id; row.setAttribute("role", "listitem");
+        b.removeAttribute("role");
+        const ids = () => PAGE_LIST.map((x) => x.id);
+        row.appendChild(R.makeGrip(p.title || p.id,
+          (e) => R.start(e, row, { container: box, itemSelector: ".rl-row[data-reorder-id]", onDrop: (from, to, before) => saveSidebarOrder(R.moveId(ids(), from, to, before)) }),
+          (delta) => saveSidebarOrder(R.stepId(ids(), p.id, delta), p.id)));
+        row.appendChild(b);
+        box.appendChild(row);
+      } else box.appendChild(b);
     });
     if (state.isNew) {
       const b = mk("", "New dashboard (unsaved)", "Fill in the details and click Save changes", null, true, true);

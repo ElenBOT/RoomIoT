@@ -51,8 +51,30 @@
     renderPanel();
   }
 
+  /* t207u: sidebar order via the 6-dot drag handle, persisted with PUT /hub/controllers {order} (same as Home) */
+  async function saveSidebarOrder(ids, focusId) {
+    if (!Array.isArray(LIST) || !ids) return;
+    const m = new Map(LIST.map((c) => [c.id, c]));
+    LIST = ids.map((id) => m.get(id)).filter(Boolean);
+    renderList();
+    try {
+      const r = await fetch("/hub/controllers", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order: LIST.map((c) => c.id) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+      if (Array.isArray(j.controllers)) LIST = j.controllers;
+    } catch (e) {
+      const w = $("#ctWarn"); if (w) { w.hidden = false; w.textContent = "Could not save control order: " + e.message; }
+      await load();
+    }
+    renderList();
+    if (focusId && G.RoomReorder) G.RoomReorder.focusGrip($("#ctList"), focusId);
+  }
+
   function renderList() {
-    const box = $("#ctList"); box.textContent = "";
+    const box = $("#ctList");
+    const R = G.RoomReorder;
+    if (R && R.isDragging()) return;   /* don't rebuild rows mid-drag */
+    box.textContent = "";
     if (!LIST.length) { box.appendChild(el("p", "hm-hint", "No controls.")); return; }
     for (const c of LIST) {
       const b = el("button", "hm-li sd-li st-" + c.status + (c.id === SEL ? " on" : "") + (c.enabled === false ? " is-disabled" : ""));
@@ -70,7 +92,16 @@
         try { history.replaceState(null, "", "controllers.html?id=" + encodeURIComponent(c.id)); } catch (e) {}
         renderList(); renderPanel();
       };
-      box.appendChild(b);
+      if (R) {
+        const row = el("div", "rl-row sd-li-row rl-drag"); row.dataset.reorderId = c.id; row.setAttribute("role", "listitem");
+        b.removeAttribute("role");
+        const ids = () => LIST.map((x) => x.id);
+        row.appendChild(R.makeGrip(c.name || c.default_name || c.id,
+          (e) => R.start(e, row, { container: box, itemSelector: ".rl-row[data-reorder-id]", onDrop: (from, to, before) => saveSidebarOrder(R.moveId(ids(), from, to, before)) }),
+          (delta) => saveSidebarOrder(R.stepId(ids(), c.id, delta), c.id)));
+        row.appendChild(b);
+        box.appendChild(row);
+      } else box.appendChild(b);
     }
   }
 

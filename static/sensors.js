@@ -70,8 +70,29 @@ async function load(force){
   if(force||!$("#sdPanel")||$("#sdPanel").dataset.id!==SEL){ if(force){ const d=cur(); if(d) resetDraft(d); } renderPanel(); } else refreshLive();
   doc().body.dataset.sdReady="1";
 }
+/* t207u: sidebar order via the 6-dot drag handle, persisted with PUT /hub/drivers/order (same as Home) */
+async function saveSidebarOrder(ids, focusId){
+  if(!DATA || !Array.isArray(DATA.drivers) || !ids) return;
+  const m=new Map(DATA.drivers.map(d=>[d.id,d]));
+  DATA.drivers=ids.map(id=>m.get(id)).filter(Boolean);
+  renderList();
+  try{
+    const r=await fetch("/hub/drivers/order",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({order:DATA.drivers.map(d=>d.id)})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok || j.ok===false) throw new Error(j.error||("HTTP "+r.status));
+    if(Array.isArray(j.drivers)) DATA.drivers=j.drivers;
+  }catch(e){
+    const w=$("#sdWarn"); if(w){ w.hidden=false; w.textContent="Could not save sensor order: "+e.message; }
+    await load();
+  }
+  renderList();
+  if(focusId && G.RoomReorder) G.RoomReorder.focusGrip($("#sdList"), focusId);
+}
 function renderList(){
-  const box=$("#sdList"); box.textContent="";
+  const box=$("#sdList");
+  const R=G.RoomReorder;
+  if(R && R.isDragging()) return;   /* don't rebuild rows mid-drag */
+  box.textContent="";
   for(const d of DATA.drivers){
     const st=statusOf(d);
     const b=el("button","hm-li sd-li st-"+st+(d.id===SEL?" on":"")); b.type="button"; b.dataset.id=d.id; b.setAttribute("role","listitem");
@@ -82,7 +103,16 @@ function renderList(){
     b.onclick=async()=>{ if(d.id===SEL) return; if(!(await confirmLeave())) return;
       SEL=d.id; DRAFT=null; EDIT=null; DIRTY=false; HW_SERVER_ERROR=null;
       try{ history.replaceState(null,"","sensors.html?id="+encodeURIComponent(d.id)); }catch(e){} renderList(); renderPanel(); };
-    box.appendChild(b);
+    if(R){
+      const row=el("div","rl-row sd-li-row rl-drag"); row.dataset.reorderId=d.id; row.setAttribute("role","listitem");
+      b.removeAttribute("role");
+      const ids=()=>DATA.drivers.map(x=>x.id);
+      row.appendChild(R.makeGrip(d.name||d.model||d.id,
+        (e)=>R.start(e,row,{container:box,itemSelector:".rl-row[data-reorder-id]",onDrop:(from,to,before)=>saveSidebarOrder(R.moveId(ids(),from,to,before))}),
+        (delta)=>saveSidebarOrder(R.stepId(ids(),d.id,delta),d.id)));
+      row.appendChild(b);
+      box.appendChild(row);
+    } else box.appendChild(b);
   }
 }
 function sec(title, id){ const s=el("section","sd-sec"); if(id) s.id=id; s.appendChild(el("h3","sd-h3",title)); return s; }
