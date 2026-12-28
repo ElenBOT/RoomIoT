@@ -218,6 +218,23 @@ try{const t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.do
         <label>Label <input type="text" id="peExprLabel" placeholder="e.g. Room is hot"></label>
         <label>Unit <input type="text" id="peExprUnit" list="peUnitSuggestions" placeholder="optional (e.g. °C, bool)"></label>
       </div>
+      <div class="pe-sched-row">
+        <span class="pe-sched-lbl">Update</span>
+        <div class="pe-ticks-seg" id="peSchedMode" role="radiogroup" aria-label="Update schedule">
+          <button type="button" role="radio" data-mode="on_change" aria-checked="true" class="is-active">On change</button>
+          <button type="button" role="radio" data-mode="interval" aria-checked="false">Interval</button>
+          <button type="button" role="radio" data-mode="daily" aria-checked="false">Daily</button>
+        </div>
+        <span class="pe-sched-opt" id="peSchedIntervalWrap" hidden>
+          <input type="number" id="peSchedInterval" min="10" step="1" value="60" aria-label="Interval seconds">
+          <span class="pe-sched-unit">s</span>
+        </span>
+        <span class="pe-sched-opt" id="peSchedDailyWrap" hidden>
+          <input type="text" id="peSchedTimeInput" placeholder="HH:MM" maxlength="5" aria-label="Daily time (HH:MM)" title="Asia/Taipei time (HH:MM; 24:00 normalizes to 00:00)">
+          <button type="button" class="sm" id="peSchedTimeAdd" title="Add daily time">+</button>
+        </span>
+      </div>
+      <div class="pe-sched-chips" id="peSchedDailyChips" hidden></div>
       <div class="pe-expr-insert">
         <label class="pe-expr-insert-lbl" for="peExprSensorSel">Insert metric:</label>
         <select id="peExprSensorSel" aria-label="Sensor"></select>

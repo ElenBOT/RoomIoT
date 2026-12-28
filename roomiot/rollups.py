@@ -11,6 +11,7 @@ All tables live in the existing data/sensord/history.db SQLite file:
 Computed refs use the namespace "page:<page_id>.<metric_key>".
 Rollups store both raw/derived sensor refs and materialized computed refs uniformly.
 """
+from datetime import datetime, timedelta
 import hashlib
 import os
 import paths
@@ -41,8 +42,180 @@ _BACKFILL_LOCK = threading.Lock()
 _BACKFILL_STARTED = set()
 
 
-def formula_hash(code):
-    return hashlib.sha256((code or "").strip().encode("utf-8")).hexdigest()[:16]
+LOCAL_TZ = computepy.LOCAL_TZ  # Asia/Taipei (UTC+8)
+_SCHED_LOCK = threading.Lock()
+_SCHED_LAST_DONE = {}  # (db_key, page_id, metric_key) -> last t_due handled
+
+
+def metric_schedule(metric):
+    """Return normalized schedule dict for a computed metric (defaults to on_change)."""
+    raw = metric.get("schedule") if isinstance(metric, dict) else None
+    if not isinstance(raw, dict):
+        return {"mode": "on_change"}
+    mode = str(raw.get("mode") or "on_change").strip().lower()
+    if mode == "interval":
+        try:
+            iv = int(raw.get("interval_s") or 0)
+        except Exception:
+            return {"mode": "on_change"}
+        if iv >= 10:
+            return {"mode": "interval", "interval_s": iv}
+        return {"mode": "on_change"}
+    if mode == "daily":
+        times_in = raw.get("times")
+        if isinstance(times_in, (list, tuple)) and times_in:
+            norm = []
+            for item in times_in:
+                if not isinstance(item, str) or ":" not in item:
+                    continue
+                parts = item.strip().split(":", 1)
+                if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+                    continue
+                hh, mn = int(parts[0]), int(parts[1])
+                if hh == 24 and mn == 0:
+                    hh, mn = 0, 0
+                if 0 <= hh <= 23 and 0 <= mn <= 59:
+                    norm.append("%02d:%02d" % (hh, mn))
+            if norm:
+                return {"mode": "daily", "times": sorted(set(norm))}
+        return {"mode": "on_change"}
+    return {"mode": "on_change"}
+
+
+def is_scheduled_metric(metric):
+    return metric_schedule(metric)["mode"] in ("interval", "daily")
+
+
+def schedule_effective_interval_s(metric):
+    """Effective sampling interval in seconds for staleness/max_skew of a scheduled computed metric."""
+    sched = metric_schedule(metric)
+    if sched["mode"] == "interval":
+        return int(sched["interval_s"])
+    if sched["mode"] == "daily":
+        return 86400
+    return None
+
+
+def _parse_hhmm_list(times):
+    out = []
+    for s in times or ():
+        hh, mn = s.split(":", 1)
+        out.append((int(hh), int(mn)))
+    return out
+
+
+def latest_due_ts(sched, now_ts, tz=LOCAL_TZ):
+    """Return the latest wall-clock due timestamp <= now_ts for an interval or daily schedule."""
+    if not isinstance(sched, dict):
+        return None
+    mode = sched.get("mode")
+    now = int(now_ts)
+    if mode == "interval":
+        step = int(sched.get("interval_s") or 0)
+        if step <= 0:
+            return None
+        return (now // step) * step
+    if mode == "daily":
+        hm = _parse_hhmm_list(sched.get("times"))
+        if not hm:
+            return None
+        dt = datetime.fromtimestamp(now, tz)
+        day0 = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+        best = None
+        for hh, mn in hm:
+            cand = int((day0 + timedelta(hours=hh, minutes=mn)).timestamp())
+            if cand <= now:
+                best = cand
+        if best is not None:
+            return best
+        # None of today's times have passed yet -> yesterday's latest configured time
+        prev_day0 = day0 - timedelta(days=1)
+        last_hh, last_mn = hm[-1]
+        return int((prev_day0 + timedelta(hours=last_hh, minutes=last_mn)).timestamp())
+    return None
+
+
+def schedule_grid_ts(sched, start_ts, end_ts, tz=LOCAL_TZ):
+    """Generate all wall-clock due timestamps in [start_ts, end_ts] ascending."""
+    s = int(start_ts)
+    e = int(end_ts)
+    if e < s or not isinstance(sched, dict):
+        return []
+    mode = sched.get("mode")
+    if mode == "interval":
+        step = int(sched.get("interval_s") or 0)
+        if step <= 0:
+            return []
+        first = ((s + step - 1) // step) * step
+        last = (e // step) * step
+        if first > last:
+            return []
+        return list(range(first, last + 1, step))
+    if mode == "daily":
+        hm = _parse_hhmm_list(sched.get("times"))
+        if not hm:
+            return []
+        dt_start = datetime.fromtimestamp(s, tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        dt_end = datetime.fromtimestamp(e, tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        out = []
+        cur = dt_start
+        while cur <= dt_end:
+            for hh, mn in hm:
+                ts = int((cur + timedelta(hours=hh, minutes=mn)).timestamp())
+                if s <= ts <= e:
+                    out.append(ts)
+            cur += timedelta(days=1)
+        return out
+    return []
+
+
+def invalidate_schedule_cache(page_id=None, key=None):
+    with _SCHED_LOCK:
+        if page_id is None:
+            _SCHED_LAST_DONE.clear()
+        else:
+            drop = [k for k in _SCHED_LAST_DONE if k[1] == page_id and (key is None or k[2] == key)]
+            for k in drop:
+                _SCHED_LAST_DONE.pop(k, None)
+
+
+def _db_cache_key(db):
+    try:
+        rows = db.execute("PRAGMA database_list").fetchall()
+        for r in rows:
+            if r[1] == "main" and r[2]:
+                return os.path.abspath(r[2])
+    except Exception:
+        pass
+    return "mem:%d" % id(db)
+
+
+def _page_computed_intervals(page, base_intervals):
+    iv = dict(base_intervals or {})
+    if isinstance(page, dict):
+        for m in page.get("metrics") or []:
+            if m.get("tier") == "computed":
+                eff_iv = schedule_effective_interval_s(m)
+                if eff_iv is not None:
+                    iv[m["key"]] = eff_iv
+    return iv
+
+
+def _latest_computed_ts(db, cref):
+    r1 = db.execute("SELECT MAX(ts) FROM computed_readings WHERE ref = ?", (cref,)).fetchone()
+    r2 = db.execute("SELECT MAX(ts) FROM computed_text WHERE ref = ?", (cref,)).fetchone()
+    cands = [int(x[0]) for x in (r1, r2) if x is not None and x[0] is not None]
+    return max(cands) if cands else None
+
+
+def formula_hash(code, schedule=None):
+    base = (code or "").strip()
+    sched = metric_schedule({"schedule": schedule}) if schedule is not None else {"mode": "on_change"}
+    if sched["mode"] == "interval":
+        base = base + "\n#schedule:interval:" + str(sched["interval_s"])
+    elif sched["mode"] == "daily":
+        base = base + "\n#schedule:daily:" + ",".join(sched["times"])
+    return hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
 
 
 def computed_ref(page_id, metric_key):
@@ -100,10 +273,10 @@ def ensure_tables(db):
     _db.migrate_history_db(db)
 
 
-def set_formula_hash(db, ref, code):
+def set_formula_hash(db, ref, code, schedule=None):
     db.execute(
         "INSERT OR REPLACE INTO formula_hashes (ref, hash, updated_ts) VALUES (?, ?, ?)",
-        (ref, formula_hash(code), int(time.time())),
+        (ref, formula_hash(code, schedule=schedule), int(time.time())),
     )
 
 
@@ -584,6 +757,7 @@ def _load_pages_cached():
     plist = P.load_all(path)
     _PAGES_CACHE["mtime"] = mt
     _PAGES_CACHE["pages"] = plist
+    invalidate_schedule_cache()
     return plist
 
 
@@ -713,9 +887,12 @@ def on_new_samples(db, num_rows, txt_rows, pages_list=None):
             order.append(k)
         for k in by_key:
             visit(k)
+        page_intervals = _page_computed_intervals(page, intervals)
         updated = {}   # computed key -> ts written this round
         for k in order:
             m = by_key[k]
+            if is_scheduled_metric(m):
+                continue
             refs = refs_of[k]
             hit_raw = refs & changed_set
             hit_comp = [d for d in refs if "." not in d and d in updated]
@@ -723,7 +900,7 @@ def on_new_samples(db, num_rows, txt_rows, pages_list=None):
                 continue
             ts_cands = [changed_ts[r] for r in hit_raw] + [updated[d] for d in hit_comp]
             t = max(ts_cands)
-            val, ok = _eval_computed_at(db, m["expr"], t, intervals, page_id=pid)
+            val, ok = _eval_computed_at(db, m["expr"], t, page_intervals, page_id=pid)
             if not ok:
                 continue
             cref = computed_ref(pid, k)
@@ -734,25 +911,166 @@ def on_new_samples(db, num_rows, txt_rows, pages_list=None):
                 db.execute("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", (t, cref, num))
                 update_rollups_for_points(db, cref, [t], source_table="computed_readings")
             if get_formula_hash(db, cref) is None:
-                set_formula_hash(db, cref, m["expr"])
+                set_formula_hash(db, cref, m["expr"], schedule=m.get("schedule"))
             updated[k] = t
+
+
+def has_due_scheduled(now=None, pages_list=None, db_key=None):
+    """Fast in-memory check: True if any scheduled computed metric has a due wall-clock tick not yet handled."""
+    now_ts = int(time.time() if now is None else now)
+    plist = pages_list if pages_list is not None else _load_pages_cached()
+    dkey = os.path.abspath(db_key) if db_key else None
+    with _SCHED_LOCK:
+        for page in plist:
+            pid = page.get("id")
+            for m in (page.get("metrics") or []):
+                if m.get("tier") != "computed" or not m.get("expr"):
+                    continue
+                sched = metric_schedule(m)
+                if sched["mode"] not in ("interval", "daily"):
+                    continue
+                t_due = latest_due_ts(sched, now_ts)
+                if t_due is None:
+                    continue
+                prev = _SCHED_LAST_DONE.get((dkey, pid, m["key"]))
+                if prev is None or t_due > prev:
+                    return True
+    return False
+
+
+def run_scheduled_computed(db, now=None, pages_list=None):
+    """Evaluate all due interval/daily computed metrics at their aligned wall-clock T_due.
+
+    Runs in topological order per page and cascades any newly written scheduled metric
+    to dependent on_change computed metrics on the same page.
+    Returns the number of computed points written.
+    """
+    ensure_tables(db)
+    now_ts = int(time.time() if now is None else now)
+    plist = pages_list if pages_list is not None else _load_pages_cached()
+    dkey = _db_cache_key(db)
+    base_intervals = {}
+    try:
+        for d in drivers.effective_all():
+            base_intervals[d["id"]] = int((d.get("sampling") or {}).get("interval_s") or 60)
+    except Exception:
+        pass
+
+    written_total = 0
+    for page in plist:
+        pid = page.get("id")
+        comp = [m for m in (page.get("metrics") or []) if m.get("tier") == "computed" and m.get("expr")]
+        if not comp or not any(is_scheduled_metric(m) for m in comp):
+            continue
+        by_key = {m["key"]: m for m in comp}
+        refs_of = {}
+        for m in comp:
+            try:
+                refs_of[m["key"]] = set(computepy.expr_refs(m["expr"]))
+            except Exception:
+                refs_of[m["key"]] = set()
+        order = []
+        state = {}
+        def visit(k):
+            if state.get(k):
+                return
+            state[k] = 1
+            for d in refs_of.get(k, ()):
+                if "." not in d and d in by_key and d != k:
+                    visit(d)
+            order.append(k)
+        for k in by_key:
+            visit(k)
+
+        page_intervals = _page_computed_intervals(page, base_intervals)
+        updated = {}
+        for k in order:
+            m = by_key[k]
+            sched = metric_schedule(m)
+            cref = computed_ref(pid, k)
+            if sched["mode"] in ("interval", "daily"):
+                t_due = latest_due_ts(sched, now_ts)
+                if t_due is None:
+                    continue
+                with _SCHED_LOCK:
+                    prev_done = _SCHED_LAST_DONE.get((dkey, pid, k))
+                if prev_done is not None and t_due <= prev_done:
+                    continue
+                last_ts = _latest_computed_ts(db, cref)
+                if last_ts is not None and t_due <= last_ts:
+                    with _SCHED_LOCK:
+                        _SCHED_LAST_DONE[(dkey, pid, k)] = t_due
+                    continue
+                val, ok = _eval_computed_at(db, m["expr"], t_due, page_intervals, page_id=pid)
+                if not ok:
+                    # Allow brief grace window right after T_due for in-flight raw sample arrival
+                    if (now_ts - t_due) >= 15:
+                        with _SCHED_LOCK:
+                            _SCHED_LAST_DONE[(dkey, pid, k)] = t_due
+                    continue
+                if isinstance(val, str):
+                    insert_rle_text(db, "computed_text", t_due, cref, val)
+                else:
+                    num = 1.0 if isinstance(val, bool) and val else (0.0 if isinstance(val, bool) else float(val))
+                    db.execute("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", (t_due, cref, num))
+                    update_rollups_for_points(db, cref, [t_due], source_table="computed_readings")
+                if get_formula_hash(db, cref) is None:
+                    set_formula_hash(db, cref, m["expr"], schedule=sched)
+                with _SCHED_LOCK:
+                    _SCHED_LAST_DONE[(dkey, pid, k)] = t_due
+                updated[k] = t_due
+                written_total += 1
+            else:
+                # on_change metric: cascade if any of its computed dependencies were just updated
+                hit_comp = [d for d in refs_of[k] if "." not in d and d in updated]
+                if not hit_comp:
+                    continue
+                t = max(updated[d] for d in hit_comp)
+                val, ok = _eval_computed_at(db, m["expr"], t, page_intervals, page_id=pid)
+                if not ok:
+                    continue
+                if isinstance(val, str):
+                    insert_rle_text(db, "computed_text", t, cref, val)
+                else:
+                    num = 1.0 if isinstance(val, bool) and val else (0.0 if isinstance(val, bool) else float(val))
+                    db.execute("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", (t, cref, num))
+                    update_rollups_for_points(db, cref, [t], source_table="computed_readings")
+                if get_formula_hash(db, cref) is None:
+                    set_formula_hash(db, cref, m["expr"], schedule=sched)
+                updated[k] = t
+                written_total += 1
+    return written_total
 
 
 # ------------------------------------------------------------------ backfill & recompute
 
 def recompute_computed_metric(db, page_id, metric, intervals_map=None, progress_cb=None):
-    """Recompute one computed metric over the entire retained raw history in 7-day chunks."""
+    """Recompute one computed metric over the entire retained history.
+
+    - on_change: evaluates over raw history in 7-day chunks.
+    - interval / daily: evaluates ONLY at the aligned wall-clock schedule timestamps in [first_ts, last_ts].
+    """
     import pages as P
     ensure_tables(db)
     expr = metric.get("expr") or ""
+    sched = metric_schedule(metric)
     cref = computed_ref(page_id, metric["key"])
     refs = list(computepy.expr_refs(expr))
     if not refs:
-        set_formula_hash(db, cref, expr)
+        set_formula_hash(db, cref, expr, schedule=sched)
+        invalidate_schedule_cache(page_id, metric["key"])
         return 0
 
     if intervals_map is None:
         intervals_map = P._sensor_intervals()
+    else:
+        intervals_map = dict(intervals_map)
+    try:
+        pg_obj = P.get_page(page_id)
+        if pg_obj:
+            intervals_map = _page_computed_intervals(pg_obj, intervals_map)
+    except Exception:
+        pass
     ref_intervals = [int(intervals_map.get(r.split(".", 1)[0], 60)) for r in refs]
     max_skew = max(180, 2 * max(ref_intervals))
 
@@ -765,8 +1083,58 @@ def recompute_computed_metric(db, page_id, metric, intervals_map=None, progress_
         db.execute("DELETE FROM %s WHERE ref = ?" % tbl, (cref,))
 
     if first_ts is None or last_ts is None:
-        set_formula_hash(db, cref, expr)
+        set_formula_hash(db, cref, expr, schedule=sched)
+        invalidate_schedule_cache(page_id, metric["key"])
         return 0
+
+    if sched["mode"] in ("interval", "daily"):
+        grid = schedule_grid_ts(sched, first_ts, last_ts)
+        total_pts = max(1, len(grid))
+        num_buf, txt_buf = [], []
+        written = 0
+        has_num = False
+        last_txt_emitted = None
+        has_txt_emitted = False
+        for i, t in enumerate(grid):
+            val, ok = _eval_computed_at(db, expr, t, intervals_map, page_id=page_id)
+            if ok and val is not None:
+                if isinstance(val, str):
+                    if not has_txt_emitted or val != last_txt_emitted:
+                        txt_buf.append((int(t), cref, val))
+                        last_txt_emitted = val
+                        has_txt_emitted = True
+                elif isinstance(val, bool):
+                    num_buf.append((int(t), cref, 1.0 if val else 0.0))
+                elif isinstance(val, (int, float)):
+                    num_buf.append((int(t), cref, float(val)))
+            if len(num_buf) >= 500:
+                db.executemany("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", num_buf)
+                written += len(num_buf)
+                has_num = True
+                num_buf = []
+                db.commit()
+            if len(txt_buf) >= 500:
+                db.executemany("INSERT OR REPLACE INTO computed_text (ts, ref, text) VALUES (?, ?, ?)", txt_buf)
+                written += len(txt_buf)
+                txt_buf = []
+                db.commit()
+            if progress_cb and (i % 50 == 0 or i == len(grid) - 1):
+                progress_cb(min(90, int(90.0 * (i + 1) / total_pts)), written + len(num_buf) + len(txt_buf))
+        if num_buf:
+            db.executemany("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", num_buf)
+            written += len(num_buf)
+            has_num = True
+        if txt_buf:
+            db.executemany("INSERT OR REPLACE INTO computed_text (ts, ref, text) VALUES (?, ?, ?)", txt_buf)
+            written += len(txt_buf)
+        if has_num:
+            rebuild_rollups_for_ref(db, cref, source_table="computed_readings")
+        set_formula_hash(db, cref, expr, schedule=sched)
+        db.commit()
+        invalidate_schedule_cache(page_id, metric["key"])
+        if progress_cb:
+            progress_cb(100, written)
+        return written
 
     # Determine which refs are text vs numeric
     cat_types = {}
@@ -870,8 +1238,9 @@ def recompute_computed_metric(db, page_id, metric, intervals_map=None, progress_
 
     if has_num:
         rebuild_rollups_for_ref(db, cref, source_table="computed_readings")
-    set_formula_hash(db, cref, expr)
+    set_formula_hash(db, cref, expr, schedule=sched)
     db.commit()
+    invalidate_schedule_cache(page_id, metric["key"])
     if progress_cb:
         progress_cb(100, written)
     return written
@@ -1116,7 +1485,7 @@ def start_recompute_job(kind, target_id, keys=None, db_path=None, only_new=False
                         if page:
                             for m in page.get("metrics") or []:
                                 if m.get("tier") == "computed" and (not keys or m["key"] in keys):
-                                    set_formula_hash(db, computed_ref(target_id, m["key"]), m.get("expr") or "")
+                                    set_formula_hash(db, computed_ref(target_id, m["key"]), m.get("expr") or "", schedule=m.get("schedule"))
                     elif kind == "derived":
                         eff = drivers.effective(target_id)
                         if eff:

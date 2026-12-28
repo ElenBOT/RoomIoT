@@ -1058,6 +1058,140 @@
     textarea.focus();
   }
 
+  let modalSchedMode = "on_change";
+  let modalSchedTimes = [];
+
+  function normalizeScheduleObj(raw) {
+    if (!raw || typeof raw !== "object") return { mode: "on_change" };
+    const mode = String(raw.mode || "on_change").trim().toLowerCase();
+    if (mode === "interval") {
+      const iv = parseInt(raw.interval_s, 10);
+      return Number.isFinite(iv) && iv >= 10 ? { mode: "interval", interval_s: iv } : { mode: "on_change" };
+    }
+    if (mode === "daily" && Array.isArray(raw.times) && raw.times.length) {
+      const ts = [];
+      raw.times.forEach((t) => {
+        const n = parseDailyTime(t);
+        if (n && !ts.includes(n)) ts.push(n);
+      });
+      ts.sort();
+      if (ts.length) return { mode: "daily", times: ts };
+    }
+    return { mode: "on_change" };
+  }
+
+  function parseDailyTime(str) {
+    const s = String(str || "").trim();
+    const m = /^(\d{1,2}):(\d{2})$/.exec(s);
+    if (!m) return null;
+    let hh = parseInt(m[1], 10), mn = parseInt(m[2], 10);
+    if (hh === 24 && mn === 0) { hh = 0; mn = 0; }
+    else if (hh < 0 || hh > 23 || mn < 0 || mn > 59) return null;
+    return String(hh).padStart(2, "0") + ":" + String(mn).padStart(2, "0");
+  }
+
+  function scheduleSignature(raw) {
+    const s = normalizeScheduleObj(raw);
+    if (s.mode === "interval") return "interval:" + s.interval_s;
+    if (s.mode === "daily") return "daily:" + s.times.join(",");
+    return "on_change";
+  }
+
+  function scheduleBadgeInfo(raw) {
+    const s = normalizeScheduleObj(raw);
+    if (s.mode === "interval") return { text: s.interval_s + "s", title: "Scheduled every " + s.interval_s + "s (aligned wall-clock)" };
+    if (s.mode === "daily") {
+      const text = s.times.length === 1 ? ("Daily " + s.times[0]) : ("Daily ×" + s.times.length);
+      return { text: text, title: "Daily (UTC+8): " + s.times.join(", ") };
+    }
+    return null;
+  }
+
+  function renderScheduleChips() {
+    const box = $("peSchedDailyChips");
+    if (!box) return;
+    box.innerHTML = "";
+    box.hidden = modalSchedMode !== "daily" || !modalSchedTimes.length;
+    modalSchedTimes.forEach((t) => {
+      const chip = document.createElement("span");
+      chip.className = "pe-sched-chip";
+      chip.textContent = t;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.textContent = "×";
+      rm.setAttribute("aria-label", "Remove " + t);
+      rm.addEventListener("click", () => {
+        modalSchedTimes = modalSchedTimes.filter((x) => x !== t);
+        renderScheduleChips();
+      });
+      chip.appendChild(rm);
+      box.appendChild(chip);
+    });
+  }
+
+  function setModalSchedMode(mode) {
+    modalSchedMode = (mode === "interval" || mode === "daily") ? mode : "on_change";
+    const seg = $("peSchedMode");
+    if (seg) {
+      seg.querySelectorAll("button[data-mode]").forEach((btn) => {
+        const active = btn.dataset.mode === modalSchedMode;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-checked", active ? "true" : "false");
+      });
+    }
+    if ($("peSchedIntervalWrap")) $("peSchedIntervalWrap").hidden = modalSchedMode !== "interval";
+    if ($("peSchedDailyWrap")) $("peSchedDailyWrap").hidden = modalSchedMode !== "daily";
+    renderScheduleChips();
+  }
+
+  function addDailyTimeFromInput() {
+    const inp = $("peSchedTimeInput");
+    if (!inp) return true;
+    const raw = inp.value.trim();
+    if (!raw) return true;
+    const norm = parseDailyTime(raw);
+    if (!norm) {
+      setComputeMsg("Error: invalid time '" + raw + "' (use HH:MM, e.g. 04:00 or 24:00).", "err");
+      return false;
+    }
+    if (!modalSchedTimes.includes(norm)) {
+      modalSchedTimes.push(norm);
+      modalSchedTimes.sort();
+    }
+    inp.value = "";
+    renderScheduleChips();
+    return true;
+  }
+
+  function loadModalSchedule(m) {
+    const s = normalizeScheduleObj(m && m.schedule);
+    if ($("peSchedInterval")) $("peSchedInterval").value = s.mode === "interval" ? String(s.interval_s) : "60";
+    if ($("peSchedTimeInput")) $("peSchedTimeInput").value = "";
+    modalSchedTimes = s.mode === "daily" ? s.times.slice() : [];
+    setModalSchedMode(s.mode);
+  }
+
+  function readModalSchedule() {
+    if (modalSchedMode === "interval") {
+      const raw = $("peSchedInterval") ? $("peSchedInterval").value.trim() : "";
+      const iv = Number(raw);
+      if (!raw || !Number.isInteger(iv) || iv < 10) {
+        return { error: "Interval must be an integer >= 10 seconds." };
+      }
+      return { schedule: { mode: "interval", interval_s: iv } };
+    }
+    if (modalSchedMode === "daily") {
+      if ($("peSchedTimeInput") && $("peSchedTimeInput").value.trim()) {
+        if (!addDailyTimeFromInput()) return { error: "Invalid daily time (use HH:MM)." };
+      }
+      if (!modalSchedTimes.length) {
+        return { error: "Add at least one daily time (HH:MM)." };
+      }
+      return { schedule: { mode: "daily", times: modalSchedTimes.slice() } };
+    }
+    return { schedule: { mode: "on_change" } };
+  }
+
   function openMetricModal(rowIdx, preferredTab) {
     activeRowIdx = rowIdx;
     const m = state.page.metrics[rowIdx];
@@ -1068,6 +1202,7 @@
     if ($("peExprLabel")) $("peExprLabel").value = m.label || "";
     if ($("peExprUnit")) $("peExprUnit").value = m.unit || "";
     if ($("peComputeCode")) $("peComputeCode").value = m.expr ? m.expr : computeTemplate();
+    loadModalSchedule(m);
     setComputeMsg("", "");
     clearCodeError();
     const tab = preferredTab || (m.tier === "computed" ? "expression" : "sensor");
@@ -1087,6 +1222,7 @@
     const oldKey = m.key;
     m.source = item.source;
     m.expr = "";
+    delete m.schedule;
     m.tier = item.tier;
     m.key = defaultMetricId(item, activeRowIdx);
     m.label = item.label || item.key;
@@ -1206,6 +1342,16 @@
       }
       btnSrc.addEventListener("click", () => openMetricModal(idx));
       tdSrc.appendChild(btnSrc);
+      if (m.tier === "computed") {
+        const badge = scheduleBadgeInfo(m.schedule);
+        if (badge) {
+          const spSch = document.createElement("span");
+          spSch.className = "pe-sched-badge";
+          spSch.textContent = badge.text;
+          spSch.title = badge.title;
+          tdSrc.appendChild(spSch);
+        }
+      }
 
       // Label & Unit (live-syncs to Charts Section 3!)
       const tdLbl = document.createElement("td");
@@ -1704,7 +1850,7 @@
   let _savedComputedExprs = {};
   function snapshotComputedExprs(pg) {
     const out = {};
-    ((pg && pg.metrics) || []).forEach((m) => { if (m.tier === "computed") out[m.key] = String(m.expr || "").trim(); });
+    ((pg && pg.metrics) || []).forEach((m) => { if (m.tier === "computed") out[m.key] = String(m.expr || "").trim() + "\n" + scheduleSignature(m.schedule); });
     return out;
   }
 
@@ -2083,10 +2229,25 @@
         } catch (e) { setComputeMsg("Error: " + e.message, "err"); highlightCodeLine(null); }
       });
     }
+    if ($("peSchedMode")) {
+      $("peSchedMode").querySelectorAll("button[data-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => setModalSchedMode(btn.dataset.mode));
+      });
+    }
+    if ($("peSchedTimeAdd")) {
+      $("peSchedTimeAdd").addEventListener("click", () => addDailyTimeFromInput());
+    }
+    if ($("peSchedTimeInput")) {
+      $("peSchedTimeInput").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); addDailyTimeFromInput(); }
+      });
+    }
     if ($("peComputeApplyBtn")) {
       $("peComputeApplyBtn").addEventListener("click", async () => {
         const code = (($("peComputeCode") && $("peComputeCode").value) || "").trim();
         if (!code) { setComputeMsg("Error: please enter a Python compute(sensors) function.", "err"); highlightCodeLine(null); return; }
+        const schedRes = readModalSchedule();
+        if (schedRes.error) { setComputeMsg("Error: " + schedRes.error, "err"); highlightCodeLine(null); return; }
         setComputeMsg("Validating…", "");
         try {
           const res = await validateComputeCode(code);
@@ -2094,7 +2255,7 @@
           const m = state.page.metrics[activeRowIdx];
           if (m) {
             const oldKey = m.key;
-            m.tier = "computed"; m.source = ""; m.expr = code;
+            m.tier = "computed"; m.source = ""; m.expr = code; m.schedule = schedRes.schedule;
             const lbl = (($("peExprLabel") && $("peExprLabel").value) || "").trim();
             const unit = (($("peExprUnit") && $("peExprUnit").value) || "").trim();
             m.label = lbl; m.unit = unit;

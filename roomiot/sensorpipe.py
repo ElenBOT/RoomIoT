@@ -212,6 +212,7 @@ class Pipe:
             try:
                 self.poll()
                 self.maybe_flush()
+                self.maybe_run_scheduled()
             except Exception:  # noqa: BLE001 — never let the watcher die
                 self.errors += 1
             self._stop_event.wait(self.interval)
@@ -296,6 +297,31 @@ class Pipe:
         if due:
             return self.flush(force=True)
         return 0
+
+    def maybe_run_scheduled(self):
+        """Run any due interval/daily computed metrics using the single-writer history DB pipeline."""
+        if not rollups.has_due_scheduled(db_key=self.history_path):
+            return 0
+        if self.has_buffered():
+            self.flush(force=True)
+        if not os.path.exists(self.history_path):
+            return 0
+        written = 0
+        with self._flush_lock:
+            with _db.open_rw(self.history_path, timeout=5) as db:
+                _ensure_tables(db)
+                written = rollups.run_scheduled_computed(db)
+        if written > 0:
+            try:
+                _events.BUS.publish("sample", {
+                    "ts": int(time.time()),
+                    "sensors": [],
+                    "count": written,
+                    "scheduled": True,
+                })
+            except Exception:  # noqa: BLE001
+                pass
+        return written
 
     def flush(self, force=True):
         """Write all RAM-buffered rows to history.db in one transaction and publish an SSE sample event."""

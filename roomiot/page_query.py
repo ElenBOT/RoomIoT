@@ -259,6 +259,11 @@ def query_page_data(page, frm=None, to=None, max_pts=1000, db_path=None, downsam
     max_pts = max(50, min(6000, int(max_pts or 1000)))
 
     intervals = _sensor_intervals()
+    for _m in page.get("metrics") or []:
+        if _m.get("tier") == "computed":
+            _eff_iv = rollups.schedule_effective_interval_s(_m)
+            if _eff_iv is not None:
+                intervals[_m["key"]] = _eff_iv
     series_out = {}
     latest = {}
     stats = {}

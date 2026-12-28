@@ -36,6 +36,64 @@ KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")  # legacy metric keys (m
 # t113u: strict identifier rule for Metric IDs, Chart IDs and Layout IDs (Page IDs keep ID_RE, hyphens allowed)
 IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+
+MIN_SCHEDULE_INTERVAL_S = 10
+TIME_HHMM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+
+def normalize_schedule(raw_sched, metric_key=""):
+    """Validate and normalize a computed metric's update schedule.
+
+    Supported modes:
+      - {"mode": "on_change"} (default; dependency-driven)
+      - {"mode": "interval", "interval_s": <int >= 10>} (aligned wall-clock grid)
+      - {"mode": "daily", "times": ["HH:MM", ...]} (Asia/Taipei wall-clock times; 24:00 -> 00:00)
+    """
+    prefix = ("metric %r: " % metric_key) if metric_key else ""
+    if raw_sched is None or raw_sched == {}:
+        return {"mode": "on_change"}
+    if not isinstance(raw_sched, dict):
+        raise PageError(prefix + "schedule must be an object")
+    mode = str(raw_sched.get("mode") or "on_change").strip().lower()
+    if mode == "on_change":
+        return {"mode": "on_change"}
+    if mode == "interval":
+        val = raw_sched.get("interval_s")
+        if isinstance(val, bool) or val is None:
+            raise PageError(prefix + "schedule.interval_s must be an integer >= %d" % MIN_SCHEDULE_INTERVAL_S)
+        if isinstance(val, float):
+            if not val.is_integer():
+                raise PageError(prefix + "schedule.interval_s must be an integer >= %d" % MIN_SCHEDULE_INTERVAL_S)
+            iv = int(val)
+        elif isinstance(val, int):
+            iv = val
+        elif isinstance(val, str) and val.strip().isdigit():
+            iv = int(val.strip())
+        else:
+            raise PageError(prefix + "schedule.interval_s must be an integer >= %d" % MIN_SCHEDULE_INTERVAL_S)
+        if iv < MIN_SCHEDULE_INTERVAL_S:
+            raise PageError(prefix + "schedule.interval_s must be >= %d seconds" % MIN_SCHEDULE_INTERVAL_S)
+        return {"mode": "interval", "interval_s": iv}
+    if mode == "daily":
+        times_in = raw_sched.get("times")
+        if not isinstance(times_in, (list, tuple)) or not times_in:
+            raise PageError(prefix + "schedule.times must be a non-empty list of HH:MM times")
+        norm = []
+        for item in times_in:
+            if not isinstance(item, str):
+                raise PageError(prefix + "invalid daily schedule time %r (expected HH:MM)" % (item,))
+            s = item.strip()
+            mm = TIME_HHMM_RE.match(s)
+            if not mm:
+                raise PageError(prefix + "invalid daily schedule time %r (expected HH:MM)" % (item,))
+            hh, mn = int(mm.group(1)), int(mm.group(2))
+            if hh == 24 and mn == 0:
+                hh, mn = 0, 0
+            elif not (0 <= hh <= 23 and 0 <= mn <= 59):
+                raise PageError(prefix + "invalid daily schedule time %r (expected 00:00..23:59 or 24:00)" % (item,))
+            norm.append("%02d:%02d" % (hh, mn))
+        return {"mode": "daily", "times": sorted(set(norm))}
+    raise PageError(prefix + "schedule.mode must be on_change, interval, or daily")
 AXIS_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")  # t115u: axis text color
 
 _LOCK = threading.Lock()
@@ -552,7 +610,8 @@ def validate_page(raw):
         digits = int(m.get("digits", 1)) if str(m.get("digits", 1)).isdigit() else 1
         digits = max(0, min(6, digits))
 
-        metrics.append({
+        sched = normalize_schedule(m.get("schedule"), metric_key=key) if tier == "computed" else None
+        m_out = {
             "key": key,
             "tier": tier,
             "source": source if tier != "computed" else "",
@@ -566,7 +625,10 @@ def validate_page(raw):
             "plot": plot,
             "user_decided_display": ud_display,
             "user_decided_plot": ud_plot,
-        })
+        }
+        if tier == "computed":
+            m_out["schedule"] = sched
+        metrics.append(m_out)
 
     # t171u: computed metrics may reference computed metrics of the same dashboard; reject cycles
     _ckeys = {m["key"] for m in metrics if m["tier"] == "computed"}

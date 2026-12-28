@@ -66,8 +66,15 @@ Rollups are updated when new samples flush and cached in memory; the cache is dr
 
 Computed dashboard metrics (`def compute(sensors)`) are evaluated and materialized in `computed_readings` /
 `computed_text` with the namespace `page:<dashboard id>.<metric id>`, and get their own rollups.
-The formula hash is stored in `formula_hashes`. When a formula changes, the UI asks **"Recompute past data?"**;
+
+Each computed metric has an optional `schedule` controlling when it updates:
+- `{"mode": "on_change"}` (default): dependency-driven via `rollups.on_new_samples()` whenever an input sensor or upstream computed metric changes.
+- `{"mode": "interval", "interval_s": <int >= 10>}`: NTP/wall-clock aligned grid (`floor(now / interval_s) * interval_s`), evaluated by `rollups.run_scheduled_computed()` from `sensorpipe`.
+- `{"mode": "daily", "times": ["HH:MM", ...]}`: evaluated at one or more local Asia/Taipei (UTC+8) wall-clock times per day (`24:00` normalizes to `00:00`), with automatic catch-up of the latest missed slot after restart.
+
+The formula hash (including any non-default schedule) is stored in `formula_hashes`. When a formula or schedule changes, the UI asks **"Recompute past data?"**;
 the recompute runs as a background job (`POST /hub/recompute`, progress via `GET /hub/recompute/<job>`).
+For `interval` and `daily` metrics, recompute evaluates only the aligned wall-clock schedule timestamps rather than every raw sample.
 The same prompt exists for changed derived readings.
 
 ## Storage footprint

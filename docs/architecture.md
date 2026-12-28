@@ -334,15 +334,24 @@ Dashboards (called *pages* in code) are stored in `data/pages.json`. The former 
 | derived | Per-sensor `def derive(raw)` (number or string) | `readings` or `readings_text` |
 | computed | Dashboard-level `def compute(sensors)` across one or more sensors | `computed_readings` or `computed_text` (materialized by `rollups.py`) |
 
-Computed metrics are evaluated whenever a referenced input changes. Inputs are aligned by taking the
-latest sample at or before the evaluation time, with staleness protection
-`max_skew = max(180 s, 2 x largest sampling interval)` for continuous inputs (RLE text inputs are
-exempt). `query_page_data()` reads materialized computed series when they exist and falls back to
-computing the series reactively for metrics that are not materialized yet.
+Computed metrics support three update schedules (via the optional `schedule` field):
 
-When a formula changes, the stored hash in `formula_hashes` no longer matches and the UI offers
+- **`on_change`** (default): evaluated by `rollups.on_new_samples()` whenever a referenced input changes.
+- **`interval`** (`interval_s >= 10`): evaluated on an NTP/wall-clock aligned grid (`floor(now / interval_s) * interval_s`) by `rollups.run_scheduled_computed()` from `Pipe._loop()`, independent of raw arrival timing.
+- **`daily`** (`times: ["HH:MM", ...]`): evaluated at one or more Asia/Taipei (UTC+8) wall-clock times per day (`24:00` normalizes to `00:00`), with automatic catch-up of the latest missed slot after restart.
+
+Inputs are aligned by taking the latest sample at or before the evaluation time, with staleness protection
+`max_skew = max(180 s, 2 x largest sampling interval)` for continuous inputs (RLE text inputs are
+exempt; scheduled computed metrics contribute their schedule period — `interval_s` or `86400 s` for daily —
+when referenced by another computed metric). Scheduled writes also cascade in topological order to any
+`on_change` computed metric on the same dashboard that depends on them. `query_page_data()` reads
+materialized computed series when they exist and falls back to computing the series reactively for
+metrics that are not materialized yet.
+
+When a formula or schedule changes, the stored hash in `formula_hashes` no longer matches and the UI offers
 **Recompute past data?**. The recompute runs as a background job
-(`POST /hub/recompute`, progress via `GET /hub/recompute/<job>`).
+(`POST /hub/recompute`, progress via `GET /hub/recompute/<job>`). Scheduled metrics recompute only at
+their aligned wall-clock schedule timestamps rather than iterating every raw row.
 
 ### Export
 
