@@ -5,20 +5,15 @@
   "use strict";
   const doc = () => document;
   const $ = (s) => document.querySelector(s);
-  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  const _D = (typeof window !== "undefined" && window.RoomIoTDom) || {};
+  const el = _D.el || ((tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; });
 
   const STATUS = { not_wired: "not wired", planned: "planned", wired: "under dev", working: "working", unknown: "checking…" };
   let LIST = [];
   let SEL = null;
   let DRAFT = null;   // {id, name, enabled}
 
-  async function api(url, method, body) {
-    const r = await fetch(url, { method: method || "GET", cache: "no-store", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
-    let j = null; try { j = await r.json(); } catch (e) { j = { ok: false, error: "HTTP " + r.status }; }
-    if (!r.ok && j && j.ok !== false) j.ok = false;
-    if (!r.ok && !j.error) j.error = "HTTP " + r.status;
-    return j;
-  }
+  const api = (url, method, body) => _D.apiJson ? _D.apiJson(url, method, body) : fetch(url, { method: method || "GET", cache: "no-store" }).then(r => r.json());
   const cur = () => LIST.find((c) => c.id === SEL) || null;
   const statusText = (c) => STATUS[c.status] || c.status || "unknown";
   function resetDraft(c) { DRAFT = c ? { id: c.id, name: c.name || "", enabled: c.enabled !== false } : null; }

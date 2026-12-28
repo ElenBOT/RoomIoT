@@ -18,7 +18,7 @@
 
   let root = null, st = null, lastFocus = null, seq = 0;
 
-  function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  const el = (G.RoomIoTDom && G.RoomIoTDom.el) || ((tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; });
   const now = () => Math.floor(Date.now() / 1000);
   const pad = (n) => String(n).padStart(2, "0");
 

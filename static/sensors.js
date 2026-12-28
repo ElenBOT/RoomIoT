@@ -12,9 +12,10 @@ const I=G.I18N; if(I){ for(const l of Object.keys(T)) Object.assign(I[l]||(I[l]=
 const STATUS={working:"Working", starting:"Starting", waiting:"Waiting", disconnected:"Disconnected", disabled:"Disabled"};
 const doc=()=>G.document;
 const $=s=>doc().querySelector(s);
-function el(tag,cls,txt){ const e=doc().createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=String(txt); return e; }
-function ago(s){ if(s==null||!isFinite(s)) return "–"; s=Math.max(0,Math.round(s)); if(s<60) return s+"s ago"; if(s<3600) return Math.floor(s/60)+"m "+(s%60)+"s ago"; return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m ago"; }
-function fmtVal(v,digits){ if(typeof v==="string") return v; if(v==null||typeof v!=="number"||!isFinite(v)) return "–"; return digits!=null?v.toFixed(digits):String(v); }
+const _D=G.RoomIoTDom||{};
+const el=_D.el||((tag,cls,txt)=>{ const e=doc().createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=String(txt); return e; });
+const ago=_D.ago||((s)=>{ if(s==null||!isFinite(s)) return "–"; s=Math.max(0,Math.round(s)); if(s<60) return s+"s ago"; if(s<3600) return Math.floor(s/60)+"m "+(s%60)+"s ago"; return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m ago"; });
+const fmtVal=_D.fmtVal||((v,digits)=>{ if(typeof v==="string") return v; if(v==null||typeof v!=="number"||!isFinite(v)) return "–"; return digits!=null?v.toFixed(digits):String(v); });
 function statusOf(d){ return d&&STATUS[d.status]?d.status:"disconnected"; }
 /* one-line live summary for the list, e.g. "30.5 °C · 59.6 %RH" */
 function summary(d){
@@ -52,13 +53,7 @@ function itemsOfSaved(d){
   return (d&&d.derived||[]).map(x=>Object.assign({}, x, {code:d.derived_py||""}));
 }
 function cur(){ return DATA&&DATA.drivers.find(d=>d.id===SEL)||null; }
-async function api(url, method, body){
-  const r=await fetch(url,{method:method||"GET", cache:"no-store", headers:body?{"Content-Type":"application/json"}:undefined, body:body?JSON.stringify(body):undefined});
-  let j=null; try{ j=await r.json(); }catch(e){ j={ok:false,error:"HTTP "+r.status}; }
-  if(!r.ok&&j&&j.ok!==false) j.ok=false;
-  if(!r.ok&&!j.error) j.error="HTTP "+r.status;
-  return j;
-}
+const api=(url,method,body)=>_D.apiJson?_D.apiJson(url,method,body):fetch(url,{method:method||"GET",cache:"no-store"}).then(r=>r.json());
 async function load(force){
   const j=await api("/hub/drivers");
   if(!j||!j.ok){ const w=$("#sdWarn"); w.hidden=false; w.textContent="Could not load sensors: "+((j&&j.error)||"no answer"); return; }

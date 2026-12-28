@@ -123,7 +123,7 @@ async function save(reg){
 /* ---------------- DOM ---------------- */
 let nav=null, menu=null, moreBtn=null, openState=false;
 const isPhone=()=>matchMedia("(max-width:760px)").matches;
-function el(tag,cls,txt){ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+const el=(g.RoomIoTDom&&g.RoomIoTDom.el)||((tag,cls,txt)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; });
 function link(it,cur,l){
   const a=el("a", it.home?"nav-home":"");
   a.href=it.page; a.dataset.dev=it.id;

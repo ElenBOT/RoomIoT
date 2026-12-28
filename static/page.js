@@ -96,8 +96,10 @@
   }
 
   function fmtVal(val, digits) {
+    const d = digits != null ? digits : 1;
+    if (G.RoomIoTDom && G.RoomIoTDom.fmtVal) return typeof val === "number" ? G.RoomIoTDom.fmtVal(val, d) : G.RoomIoTDom.fmtVal(val);
     if (val === null || val === undefined) return "–";
-    if (typeof val === "number") return Number.isFinite(val) ? val.toFixed(digits != null ? digits : 1) : "–";
+    if (typeof val === "number") return Number.isFinite(val) ? val.toFixed(d) : "–";
     return String(val);
   }
 

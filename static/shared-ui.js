@@ -318,7 +318,7 @@ if(typeof document!=="undefined" && !window.__ixClose){
 (function (G) {
   "use strict";
   let root = null;
-  function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  const el = (G.RoomIoTDom && G.RoomIoTDom.el) || ((tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; });
 
   function ensureModal() {
     if (root) return root;

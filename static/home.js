@@ -45,7 +45,7 @@ const $=s=>document.querySelector(s);
 const tr=k=>(window.RoomIoT?RoomIoT.tr(k):(T.en[k]||k));
 const fmt=(k,o)=>{ let s=tr(k); for(const x in o) s=s.split("{"+x+"}").join(o[x]); return s; };
 const lang=()=>(typeof RoomI18n!=="undefined"?RoomI18n.lang():"en");
-const el=(tag,cls,txt)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; };
+const el=(window.RoomIoTDom&&window.RoomIoTDom.el)||((tag,cls,txt)=>{ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; });
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function dur(s){
   s=Math.max(0,Math.round(s));
