@@ -15,6 +15,7 @@ import hashlib
 import os
 import paths
 import sqlite3
+import db as _db
 import threading
 import time
 import uuid
@@ -62,7 +63,7 @@ def rename_computed_page(old_id, new_id, db_path=None):
         return 0
     old_pre = "page:%s." % old_id
     moved = 0
-    with sqlite3.connect(db_path, timeout=30) as db:
+    with _db.open_rw(db_path, timeout=30) as db:
         ensure_tables(db)
         refs = set()
         for tbl in ("computed_readings", "computed_text", "formula_hashes", "rollups_5m", "rollups_1h", "rollups_6h"):
@@ -998,7 +999,7 @@ def backfill_all(db_path, pages_list=None):
     if not db_path or not os.path.isfile(db_path):
         return {"refs": 0, "computed": 0}
     import pages as P
-    with sqlite3.connect(db_path, timeout=30) as db:
+    with _db.open_rw(db_path, timeout=30) as db:
         ensure_tables(db)
         raw_refs = [r[0] for r in db.execute("SELECT DISTINCT ref FROM readings").fetchall()]
         existing_5m = {r[0] for r in db.execute("SELECT DISTINCT ref FROM rollups_5m").fetchall()}
@@ -1131,7 +1132,7 @@ def start_recompute_job(kind, target_id, keys=None, db_path=None, only_new=False
     def _worker():
         try:
             os.makedirs(os.path.dirname(dbp), exist_ok=True)
-            with sqlite3.connect(dbp, timeout=30) as db:
+            with _db.open_rw(dbp, timeout=30) as db:
                 ensure_tables(db)
                 if only_new:
                     if kind == "computed":

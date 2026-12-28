@@ -16,6 +16,7 @@ import ast
 import json
 import os
 import sqlite3
+import db as _db
 import threading
 import time
 
@@ -291,7 +292,7 @@ class Pipe:
         if not rows and not trows:
             return
         os.makedirs(os.path.dirname(self.history_path), exist_ok=True)
-        with sqlite3.connect(self.history_path, timeout=5) as db:
+        with _db.open_rw(self.history_path, timeout=5) as db:
             _ensure_tables(db)
             db.executemany("INSERT OR REPLACE INTO readings VALUES (?, ?, ?)", rows)
             rollups.insert_rle_text_rows(db, "readings_text", trows)
@@ -303,7 +304,7 @@ class Pipe:
         """[(ts, value)] of one reading; value is a str for text readings (readings_text)."""
         if not os.path.exists(self.history_path):
             return []
-        with sqlite3.connect(self.history_path, timeout=5) as db:
+        with _db.open_rw(self.history_path, timeout=5) as db:
             _ensure_tables(db)
             rows = db.execute("SELECT ts, value FROM readings WHERE ref = ? AND ts BETWEEN ? AND ? ORDER BY ts LIMIT ?",
                               (ref, int(frm), int(to), int(limit))).fetchall()

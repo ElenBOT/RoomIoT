@@ -1211,8 +1211,8 @@ def real_series(d, frm, to, step):
     if PIPE is None or not os.path.exists(PIPE.history_path):
         return keys, []
     refs = ["%s.%s" % (d["id"], k) for k in keys]
-    import sqlite3
-    with sqlite3.connect("file:%s?mode=ro" % PIPE.history_path, uri=True, timeout=5) as db:
+    import db as _db
+    with _db.open_ro(PIPE.history_path, timeout=5) as db:
         rows = db.execute("SELECT ts - ts %% ? b, ref, AVG(value) FROM readings WHERE ref IN (%s) AND ts BETWEEN ? AND ? "
                           "GROUP BY b, ref ORDER BY b" % ",".join("?" * len(refs)),
                           [step] + refs + [frm, to + step - 1]).fetchall()

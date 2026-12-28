@@ -3,7 +3,7 @@
 import copy
 import json
 import os
-import sqlite3
+import db as _db
 import threading
 import re
 import urllib.parse
@@ -67,11 +67,8 @@ _AC_RUNS_LOCK = threading.Lock()
 
 def _data_version():
     try:
-        conn = sqlite3.connect("file:%s?mode=ro" % pages.HISTORY_DB, uri=True, timeout=5.0)
-        try:
+        with _db.open_ro(pages.HISTORY_DB, timeout=5.0) as conn:
             return conn.execute("SELECT MAX(rowid) FROM readings").fetchone()[0]
-        finally:
-            conn.close()
     except Exception:
         return None
 
@@ -361,10 +358,8 @@ def handle(h, path, method):
                 try:
                     refs = computepy.validate_expr(code, allowed_refs=allowed or None, computed_keys=ckeys)
                     sample = {}
-                    import os, sqlite3
                     if os.path.isfile(pages.HISTORY_DB):
-                        conn = sqlite3.connect("file:%s?mode=ro" % pages.HISTORY_DB, uri=True, timeout=3.0)
-                        try:
+                        with _db.open_ro(pages.HISTORY_DB, timeout=3.0) as conn:
                             for r in refs:
                                 if "." not in r:
                                     # t171u: same-dashboard computed metric
@@ -377,8 +372,6 @@ def handle(h, path, method):
                                 lv = pages._query_ref_latest(conn, r, is_text=is_txt)
                                 if lv is not None and lv.get("value") is not None:
                                     sample[r] = lv["value"]
-                        finally:
-                            conn.close()
                     for r in refs:
                         if r not in sample:
                             is_txt = (cat_by_key.get(r) or {}).get("type") == "text"
@@ -386,14 +379,10 @@ def handle(h, path, method):
                     if computepy.is_python_compute(code):
                         fn, _ = computepy.compile_compute(code)
                         # t166u: history helpers see stored readings up to now in the preview
-                        import os as _os, sqlite3 as _sq, time as _tm
-                        if _os.path.isfile(pages.HISTORY_DB):
-                            _hc = _sq.connect("file:%s?mode=ro" % pages.HISTORY_DB, uri=True, timeout=3.0)
-                            try:
-                                with computepy.history_scope(int(_tm.time()), computepy.db_history_loader(_hc, preview_pid or None), preview_pid or None):
+                        if os.path.isfile(pages.HISTORY_DB):
+                            with _db.open_ro(pages.HISTORY_DB, timeout=3.0) as _hc:
+                                with computepy.history_scope(int(time.time()), computepy.db_history_loader(_hc, preview_pid or None), preview_pid or None):
                                     res_val = fn(sample)
-                            finally:
-                                _hc.close()
                         else:
                             res_val = fn(sample)
                     else:

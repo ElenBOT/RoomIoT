@@ -109,13 +109,14 @@ def connection_status(eff, base, live, runtime, sensord_running):
 def last_interval_from_history(eff):
     """Seconds between the last two stored samples of this sensor's first raw reading (1 decimal), or None."""
     import sqlite3
+    import db as _db
     p = _pipe()
     path = p.history_path if p is not None else None
     if not path or not os.path.exists(path) or not eff.get("readings"):
         return None
     ref = "%s.%s" % (eff["id"], eff["readings"][0]["key"])
     try:
-        with sqlite3.connect(path, timeout=5) as db:
+        with _db.open_ro(path, timeout=5) as db:
             rows = db.execute("SELECT ts FROM readings WHERE ref = ? ORDER BY ts DESC LIMIT 2", (ref,)).fetchall()
     except sqlite3.Error:
         return None

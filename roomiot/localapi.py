@@ -11,7 +11,7 @@ POST /api/* stays 405 and any path containing delete/clear/reset/remove/wipe is 
 import csv
 import io
 import os
-import sqlite3
+import db as _db
 import time
 from dataclasses import asdict
 
@@ -38,7 +38,7 @@ def _q(sql, args=()):
     p = _db_path()
     if not p or not os.path.exists(p):
         return []
-    with sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=5) as db:
+    with _db.open_ro(p, timeout=5) as db:
         return db.execute(sql, args).fetchall()
 
 
