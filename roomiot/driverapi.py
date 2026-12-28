@@ -413,15 +413,19 @@ def handle(h, path, m):
             to = int(float(q["to"][0])) if q.get("to") else None
             keys = [k.strip() for k in (q.get("keys") or [""])[0].split(",") if k.strip()] or None
             fmt = ((q.get("format") or ["csv"])[0] or "csv").lower()
+            align = ((q.get("align") or ["raw"])[0] or "raw").lower()
+            if align not in _pages.EXPORT_ALIGNS:
+                return h._j(400, {"ok": False, "error": "align must be one of: raw, 1m, 5m, 1h"})
             if fmt == "txt":
-                data = _pages.export_sensor_txt(eff, frm=frm, to=to, keys=keys)
+                data = _pages.export_sensor_txt(eff, frm=frm, to=to, keys=keys, align=align)
                 ctype = "text/plain; charset=utf-8"
                 ext = "txt"
             else:
-                data = _pages.export_sensor_csv(eff, frm=frm, to=to, keys=keys)
+                data = _pages.export_sensor_csv(eff, frm=frm, to=to, keys=keys, align=align)
                 ctype = "text/csv; charset=utf-8"
                 ext = "csv"
-            fn = "%s_export.%s" % (sid, ext)
+            align_sfx = "" if align == "raw" else ("-" + align)
+            fn = "%s_export%s.%s" % (sid, align_sfx, ext)
             return h._send(200, data, ctype, {"Content-Disposition": 'attachment; filename="%s"' % fn})
         if sub == "test-read":
             if m != "POST":

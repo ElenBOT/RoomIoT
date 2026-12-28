@@ -148,12 +148,105 @@ def choose_tier(frm_ts, to_ts, max_pts=1000):
     return None, None
 
 
+_RLE_TEXT_TABLES = ("readings_text", "computed_text")
+
+
+def insert_rle_text(db, table, ts, ref, text):
+    """Run-Length Encoded insert for text tables (readings_text / computed_text).
+
+    Only stores a row when `text` differs from the latest stored state at or before `ts`.
+    Handles exact-ts overwrites and out-of-order inserts safely so consecutive rows for the
+    same `ref` never carry identical text. Returns True if a change was written, False if skipped.
+    """
+    if table not in _RLE_TEXT_TABLES:
+        raise ValueError("unsupported RLE text table: %s" % table)
+    ts_i = int(ts)
+    prev = db.execute(
+        "SELECT ts, text FROM %s WHERE ref = ? AND ts <= ? ORDER BY ts DESC LIMIT 1" % table,
+        (ref, ts_i),
+    ).fetchone()
+    if prev is not None and int(prev[0]) == ts_i:
+        before = db.execute(
+            "SELECT text FROM %s WHERE ref = ? AND ts < ? ORDER BY ts DESC LIMIT 1" % table,
+            (ref, ts_i),
+        ).fetchone()
+        if before is not None and before[0] == text:
+            db.execute("DELETE FROM %s WHERE ref = ? AND ts = ?" % table, (ref, ts_i))
+            nxt = db.execute(
+                "SELECT ts, text FROM %s WHERE ref = ? AND ts > ? ORDER BY ts ASC LIMIT 1" % table,
+                (ref, ts_i),
+            ).fetchone()
+            if nxt is not None and nxt[1] == text:
+                db.execute("DELETE FROM %s WHERE ref = ? AND ts = ?" % table, (ref, int(nxt[0])))
+            return False
+        db.execute("INSERT OR REPLACE INTO %s (ts, ref, text) VALUES (?, ?, ?)" % table, (ts_i, ref, text))
+    elif prev is not None and prev[1] == text:
+        return False
+    else:
+        db.execute("INSERT OR REPLACE INTO %s (ts, ref, text) VALUES (?, ?, ?)" % table, (ts_i, ref, text))
+    nxt = db.execute(
+        "SELECT ts, text FROM %s WHERE ref = ? AND ts > ? ORDER BY ts ASC LIMIT 1" % table,
+        (ref, ts_i),
+    ).fetchone()
+    if nxt is not None and nxt[1] == text:
+        db.execute("DELETE FROM %s WHERE ref = ? AND ts = ?" % table, (ref, int(nxt[0])))
+    return True
+
+
+def insert_rle_text_rows(db, table, rows):
+    """Insert a batch of (ts, ref, text) rows with RLE deduplication, ordered chronologically."""
+    if not rows:
+        return 0
+    written = 0
+    for ts, ref, text in sorted(rows, key=lambda x: (x[1], int(x[0]))):
+        if insert_rle_text(db, table, ts, ref, text):
+            written += 1
+    return written
+
+
+def compact_rle_text(db_or_path, vacuum=False):
+    """Idempotently compact consecutive identical rows in computed_text and readings_text.
+
+    Preserves the earliest timestamp of each constant run. Returns per-table before/after/removed counts.
+    """
+    owns = isinstance(db_or_path, str)
+    conn = sqlite3.connect(db_or_path, timeout=30) if owns else db_or_path
+    stats = {}
+    try:
+        ensure_tables(conn)
+        for tbl in _RLE_TEXT_TABLES:
+            before = conn.execute("SELECT COUNT(*) FROM %s" % tbl).fetchone()[0]
+            conn.execute(
+                "DELETE FROM %s WHERE rowid IN ("
+                "  SELECT rowid FROM ("
+                "    SELECT rowid, text, LAG(text) OVER (PARTITION BY ref ORDER BY ts) AS prev_text"
+                "    FROM %s"
+                "  ) WHERE prev_text IS NOT NULL AND text = prev_text"
+                ")" % (tbl, tbl)
+            )
+            after = conn.execute("SELECT COUNT(*) FROM %s" % tbl).fetchone()[0]
+            stats[tbl] = {"before": int(before), "after": int(after), "removed": int(before - after)}
+        conn.commit()
+        if vacuum:
+            conn.execute("VACUUM")
+    finally:
+        if owns:
+            conn.close()
+    return stats
+
+
 def prune_old(db, now_ts=None, days=HISTORY_DAYS):
     cut = int(now_ts if now_ts is not None else time.time()) - int(days) * 86400
     db.execute("DELETE FROM readings WHERE ts < ?", (cut,))
-    db.execute("DELETE FROM readings_text WHERE ts < ?", (cut,))
+    # Preserve the latest RLE anchor row (< cut) per ref so active state is never lost on prune
+    for tbl in _RLE_TEXT_TABLES:
+        db.execute(
+            "DELETE FROM %s WHERE ts < ? AND ts < ("
+            "  SELECT COALESCE(MAX(t2.ts), -1) FROM %s t2 WHERE t2.ref = %s.ref AND t2.ts < ?"
+            ")" % (tbl, tbl, tbl),
+            (cut, cut),
+        )
     db.execute("DELETE FROM computed_readings WHERE ts < ?", (cut,))
-    db.execute("DELETE FROM computed_text WHERE ts < ?", (cut,))
     for step, tbl in TIERS:
         db.execute("DELETE FROM %s WHERE bucket < ?" % tbl, ((cut // step) * step,))
     return cut
@@ -406,8 +499,12 @@ def query_numeric_series(conn, ref, frm_ts, to_ts, max_pts=1000, downsample=True
     return pts, st, "raw"
 
 
-def query_text_series(conn, ref, frm_ts, to_ts, max_pts=1000, downsample=True, source_table="readings_text"):
-    """Fast text query: when downsample=True, fetch only the last max_pts rows via DESC LIMIT."""
+def query_text_series(conn, ref, frm_ts, to_ts, max_pts=1000, downsample=True, source_table="readings_text", carry_in=True):
+    """Fast text query for RLE text tables.
+
+    When carry_in=True and no change point sits exactly at frm_ts, prepends the last known
+    state before frm_ts (clamped to frm_ts) so charts/KPIs never appear blank across quiet spans.
+    """
     frm_i, to_i = int(frm_ts), int(to_ts)
     try:
         if downsample and max_pts > 0:
@@ -421,13 +518,25 @@ def query_text_series(conn, ref, frm_ts, to_ts, max_pts=1000, downsample=True, s
             ).fetchall()
             rows.reverse()
             pts = [[int(r[0]), r[1]] for r in rows]
-            return pts, int(cnt)
-        rows = conn.execute(
-            "SELECT ts, text FROM %s WHERE ref = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC" % source_table,
-            (ref, frm_i, to_i),
-        ).fetchall()
-        pts = [[int(r[0]), r[1]] for r in rows]
-        return pts, len(pts)
+            cnt = int(cnt)
+        else:
+            rows = conn.execute(
+                "SELECT ts, text FROM %s WHERE ref = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC" % source_table,
+                (ref, frm_i, to_i),
+            ).fetchall()
+            pts = [[int(r[0]), r[1]] for r in rows]
+            cnt = len(pts)
+        if carry_in and (not pts or pts[0][0] > frm_i):
+            prev = conn.execute(
+                "SELECT ts, text FROM %s WHERE ref = ? AND ts < ? ORDER BY ts DESC LIMIT 1" % source_table,
+                (ref, frm_i),
+            ).fetchone()
+            if prev is not None and prev[1] is not None:
+                pts.insert(0, [frm_i, prev[1]])
+                if downsample and max_pts > 0 and len(pts) > int(max_pts):
+                    pts = pts[-int(max_pts):]
+                cnt = max(cnt, len(pts))
+        return pts, cnt
     except sqlite3.OperationalError:
         return [], 0
 
@@ -515,6 +624,7 @@ def _eval_computed_at(db, expr, t, intervals_map, page_id=None):
     ts_list = []
     vals = {}
     for r in refs:
+        is_rle = False
         if "." not in r:
             # t171u: bare key = computed metric of the same dashboard
             cref_in = computed_ref(page_id, r)
@@ -527,6 +637,8 @@ def _eval_computed_at(db, expr, t, intervals_map, page_id=None):
                     "SELECT ts, text FROM computed_text WHERE ref = ? AND ts <= ? ORDER BY ts DESC LIMIT 1",
                     (cref_in, t),
                 ).fetchone()
+                if row is not None:
+                    is_rle = True
         else:
             row = db.execute(
                 "SELECT ts, value FROM readings WHERE ref = ? AND ts <= ? ORDER BY ts DESC LIMIT 1",
@@ -537,11 +649,16 @@ def _eval_computed_at(db, expr, t, intervals_map, page_id=None):
                     "SELECT ts, text FROM readings_text WHERE ref = ? AND ts <= ? ORDER BY ts DESC LIMIT 1",
                     (r, t),
                 ).fetchone()
-        if row is None or row[1] is None or (t - int(row[0])) > max_skew:
+                if row is not None:
+                    is_rle = True
+        if row is None or row[1] is None:
             return None, False
-        ts_list.append(int(row[0]))
+        if not is_rle:
+            if (t - int(row[0])) > max_skew:
+                return None, False
+            ts_list.append(int(row[0]))
         vals[r] = row[1]
-    if max(ts_list) - min(ts_list) > max_skew:
+    if ts_list and (max(ts_list) - min(ts_list)) > max_skew:
         return None, False
     try:
         if is_py:
@@ -634,7 +751,7 @@ def on_new_samples(db, num_rows, txt_rows, pages_list=None):
                 continue
             cref = computed_ref(pid, k)
             if isinstance(val, str):
-                db.execute("INSERT OR REPLACE INTO computed_text (ts, ref, text) VALUES (?, ?, ?)", (t, cref, val))
+                insert_rle_text(db, "computed_text", t, cref, val)
             else:
                 num = 1.0 if isinstance(val, bool) and val else (0.0 if isinstance(val, bool) else float(val))
                 db.execute("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", (t, cref, num))
@@ -681,11 +798,25 @@ def recompute_computed_metric(db, page_id, metric, intervals_map=None, progress_
     except Exception:
         pass
 
+    # Detect which input refs live in RLE text tables
+    rle_refs = set()
+    for r in refs:
+        if "." not in r:
+            if has_materialized_computed(db, computed_ref(page_id, r)) == "text":
+                rle_refs.add(r)
+        elif cat_types.get(r) == "text":
+            rle_refs.add(r)
+        else:
+            if db.execute("SELECT 1 FROM readings_text WHERE ref = ? LIMIT 1", (r,)).fetchone():
+                rle_refs.add(r)
+
     chunk_s = 7 * 86400
     total_span = max(1, last_ts - first_ts)
     cur_t = first_ts
     written = 0
     has_num = False
+    last_txt_emitted = None
+    has_txt_emitted = False
     while cur_t <= last_ts:
         end_t = min(last_ts, cur_t + chunk_s - 1)
         pad_from = cur_t - max_skew
@@ -693,32 +824,56 @@ def recompute_computed_metric(db, page_id, metric, intervals_map=None, progress_
         for r in refs:
             if "." not in r:
                 cin = computed_ref(page_id, r)
-                rows = db.execute(
-                    "SELECT ts, value FROM computed_readings WHERE ref = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC",
-                    (cin, pad_from, end_t),
-                ).fetchall()
-                if not rows:
+                if r in rle_refs:
                     rows = db.execute(
                         "SELECT ts, text FROM computed_text WHERE ref = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC",
                         (cin, pad_from, end_t),
                     ).fetchall()
-                ref_map[r] = [[int(x[0]), x[1]] for x in rows]
+                    pts_r = [[int(x[0]), x[1]] for x in rows]
+                    prev = db.execute(
+                        "SELECT ts, text FROM computed_text WHERE ref = ? AND ts < ? ORDER BY ts DESC LIMIT 1",
+                        (cin, pad_from),
+                    ).fetchone()
+                    if prev is not None and prev[1] is not None:
+                        pts_r.insert(0, [int(prev[0]), prev[1]])
+                    ref_map[r] = pts_r
+                else:
+                    rows = db.execute(
+                        "SELECT ts, value FROM computed_readings WHERE ref = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC",
+                        (cin, pad_from, end_t),
+                    ).fetchall()
+                    ref_map[r] = [[int(x[0]), x[1]] for x in rows]
                 continue
-            is_txt = cat_types.get(r) == "text"
+            is_txt = r in rle_refs
             tbl = "readings_text" if is_txt else "readings"
             col = "text" if is_txt else "value"
             rows = db.execute(
                 "SELECT ts, %s FROM %s WHERE ref = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC" % (col, tbl),
                 (r, pad_from, end_t),
             ).fetchall()
-            ref_map[r] = [[int(x[0]), x[1]] for x in rows]
-        pts = P.compute_reactive_series(expr, ref_map, intervals_map, history_loader=computepy.db_history_loader(db, page_id), page_id=page_id)
+            pts_r = [[int(x[0]), x[1]] for x in rows]
+            if is_txt:
+                prev = db.execute(
+                    "SELECT ts, text FROM readings_text WHERE ref = ? AND ts < ? ORDER BY ts DESC LIMIT 1",
+                    (r, pad_from),
+                ).fetchone()
+                if prev is not None and prev[1] is not None:
+                    pts_r.insert(0, [int(prev[0]), prev[1]])
+            ref_map[r] = pts_r
+        pts = P.compute_reactive_series(
+            expr, ref_map, intervals_map,
+            history_loader=computepy.db_history_loader(db, page_id),
+            page_id=page_id, rle_refs=rle_refs,
+        )
         num_buf, txt_buf = [], []
         for ts, v in pts:
             if ts < cur_t or ts > end_t or v is None:
                 continue
             if isinstance(v, str):
-                txt_buf.append((int(ts), cref, v))
+                if not has_txt_emitted or v != last_txt_emitted:
+                    txt_buf.append((int(ts), cref, v))
+                    last_txt_emitted = v
+                    has_txt_emitted = True
             elif isinstance(v, bool):
                 num_buf.append((int(ts), cref, 1.0 if v else 0.0))
             elif isinstance(v, (int, float)):
@@ -775,6 +930,7 @@ def recompute_derived_sensor(db, sensor_id, keys=None, progress_cb=None):
         chunk_s = 7 * 86400
         total_span = max(1, last_ts - first_ts)
         cur_t = first_ts
+        last_txt_by_ref = {}
         while cur_t <= last_ts:
             end_t = min(last_ts, cur_t + chunk_s - 1)
             by_ts = {}
@@ -793,7 +949,9 @@ def recompute_derived_sensor(db, sensor_id, keys=None, progress_cb=None):
                     v = der[k]
                     dref = derived_ref(sensor_id, k)
                     if isinstance(v, str):
-                        txt_buf.append((ts, dref, v))
+                        if dref not in last_txt_by_ref or last_txt_by_ref[dref] != v:
+                            txt_buf.append((ts, dref, v))
+                            last_txt_by_ref[dref] = v
                     elif isinstance(v, bool):
                         num_buf.append((ts, dref, 1.0 if v else 0.0))
                         num_keys_hit.add(k)

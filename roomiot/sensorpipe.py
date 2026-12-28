@@ -294,7 +294,7 @@ class Pipe:
         with sqlite3.connect(self.history_path, timeout=5) as db:
             _ensure_tables(db)
             db.executemany("INSERT OR REPLACE INTO readings VALUES (?, ?, ?)", rows)
-            db.executemany("INSERT OR REPLACE INTO readings_text VALUES (?, ?, ?)", trows)
+            rollups.insert_rle_text_rows(db, "readings_text", trows)
             rollups.on_new_samples(db, rows, trows)
             if self.runs % 500 == 1:
                 rollups.prune_old(db, days=HISTORY_DAYS)

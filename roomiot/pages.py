@@ -986,15 +986,16 @@ def _query_ref_latest(conn, ref, is_text=False):
     return None
 
 
-def compute_reactive_series(expr, ref_series_map, intervals_map, history_loader=None, page_id=None):
+def compute_reactive_series(expr, ref_series_map, intervals_map, history_loader=None, page_id=None, rle_refs=None):
     """Evaluate a cross-sensor computed metric reactively with staleness protection.
 
     Supports both Python def compute(sensors): functions and legacy math expressions.
     Whenever ANY referenced sensor has a sample at timestamp t, compute expr(t)
     using the latest sample <= t from each referenced sensor, ONLY IF:
-      - every referenced sensor has a sample <= t with (t - ts_i) <= max_skew, AND
-      - max(ts_i) - min(ts_i) <= max_skew
+      - every continuous (non-RLE) referenced sensor has a sample <= t with (t - ts_i) <= max_skew, AND
+      - max(ts_i) - min(ts_i) <= max_skew across continuous refs
     where max_skew = max(180, 2 * largest_sampling_interval).
+    RLE text references hold their latest state indefinitely across quiet spans.
     """
     is_py = computepy.is_python_compute(expr)
     if is_py:
@@ -1024,6 +1025,7 @@ def compute_reactive_series(expr, ref_series_map, intervals_map, history_loader=
     if not all_ts:
         return []
 
+    rle_set = set(rle_refs or ())
     sorted_ts = sorted(all_ts)
     ptrs = {r: 0 for r in refs}
     last_pt = {r: None for r in refs}
@@ -1044,10 +1046,15 @@ def compute_reactive_series(expr, ref_series_map, intervals_map, history_loader=
         if is_py:
             for r in refs:
                 lp = last_pt[r]
-                if lp is None or (t - lp[0]) > max_skew:
+                if lp is None:
                     ok = False
                     break
-                ts_list.append(lp[0])
+                is_rle = (r in rle_set) or isinstance(lp[1], str)
+                if not is_rle:
+                    if (t - lp[0]) > max_skew:
+                        ok = False
+                        break
+                    ts_list.append(lp[0])
                 vals[r] = lp[1]
         else:
             for ident, r in ident_to_ref.items():
@@ -1059,7 +1066,7 @@ def compute_reactive_series(expr, ref_series_map, intervals_map, history_loader=
                 vals[ident] = float(lp[1])
         if not ok:
             continue
-        if (max(ts_list) - min(ts_list)) > max_skew:
+        if ts_list and (max(ts_list) - min(ts_list)) > max_skew:
             continue
         try:
             if is_py:
@@ -1261,21 +1268,35 @@ def query_page_data(page, frm=None, to=None, max_pts=1000, db_path=None, downsam
             # Reactive fallback for any unmaterialized computed metric (e.g. ad-hoc test DBs)
             if fallback_computed:
                 fb_raw = {}
+                fb_rle = set()
                 for r in fallback_num_refs:
                     if "." not in r:
                         # t171u: same-dashboard computed metric
                         cin = rollups.computed_ref(page["id"], r)
-                        pts_c = _query_ref_series_table(conn, cin, frm_ts, to_ts, "computed_readings", "value")
-                        if not pts_c:
-                            pts_c = _query_ref_series_table(conn, cin, frm_ts, to_ts, "computed_text", "text")
+                        mat_in = rollups.has_materialized_computed(conn, cin)
+                        if mat_in == "text":
+                            pts_c, _ = rollups.query_text_series(conn, cin, frm_ts, to_ts, downsample=False, source_table="computed_text", carry_in=True)
+                            fb_rle.add(r)
+                        else:
+                            pts_c = _query_ref_series_table(conn, cin, frm_ts, to_ts, "computed_readings", "value")
+                            if not pts_c:
+                                pts_c, _ = rollups.query_text_series(conn, cin, frm_ts, to_ts, downsample=False, source_table="computed_text", carry_in=True)
+                                if pts_c:
+                                    fb_rle.add(r)
                         fb_raw[r] = pts_c
                         continue
                     fb_raw[r] = _query_ref_series(conn, r, frm_ts, to_ts, is_text=False)
                 for r in fallback_txt_refs:
-                    fb_raw[r] = _query_ref_series(conn, r, frm_ts, to_ts, is_text=True)
+                    pts_t, _ = rollups.query_text_series(conn, r, frm_ts, to_ts, downsample=False, source_table="readings_text", carry_in=True)
+                    fb_raw[r] = pts_t
+                    fb_rle.add(r)
                 for m in fallback_computed:
                     key = m["key"]
-                    pts = compute_reactive_series(m["expr"], fb_raw, intervals, history_loader=computepy.db_history_loader(conn, page["id"]), page_id=page["id"])
+                    pts = compute_reactive_series(
+                        m["expr"], fb_raw, intervals,
+                        history_loader=computepy.db_history_loader(conn, page["id"]),
+                        page_id=page["id"], rle_refs=fb_rle,
+                    )
                     is_bool_metric = (m.get("type") == "bool" or m.get("unit") == "bool" or (pts and isinstance(pts[-1][1], bool)))
                     tiers_used[key] = "reactive"
                     if is_bool_metric:
@@ -1378,24 +1399,238 @@ def export_scope_keys(page, chart=None, axis=None):
     return keys, suffix
 
 
-def export_page_csv(page, frm=None, to=None, db_path=None, keys=None):
-    # t132u: full resolution. Before, max_pts=6000 thinned long ranges (min/max buckets), so an
-    # "All" CSV silently dropped readings.
-    data = query_page_data(page, frm=frm, to=to, max_pts=6000, db_path=db_path, downsample=False)
+EXPORT_ALIGNS = {
+    "raw": (None, "Raw (RLE expanded)"),
+    "1m": (60, "1 min (aligned)"),
+    "5m": (300, "5 min (aligned)"),
+    "1h": (3600, "1 hour (aligned)"),
+}
+
+
+def _parse_align(align):
+    norm = (align or "raw").strip().lower()
+    if norm not in EXPORT_ALIGNS:
+        raise ValueError("align must be one of: raw, 1m, 5m, 1h")
+    step, label = EXPORT_ALIGNS[norm]
+    return norm, step, label
+
+
+def _query_rle_with_seed(conn, table, ref, frm_ts, to_ts):
+    """Return (seed_val_before_frm, [[ts, text], ...]) for an RLE text ref in [frm_ts, to_ts]."""
+    try:
+        prev = conn.execute(
+            "SELECT text FROM %s WHERE ref = ? AND ts < ? ORDER BY ts DESC LIMIT 1" % table,
+            (ref, int(frm_ts)),
+        ).fetchone()
+        seed = prev[0] if prev is not None else None
+        rows = conn.execute(
+            "SELECT ts, text FROM %s WHERE ref = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC" % table,
+            (ref, int(frm_ts), int(to_ts)),
+        ).fetchall()
+        return seed, [[int(r[0]), r[1]] for r in rows if r[1] is not None]
+    except sqlite3.OperationalError:
+        return None, []
+
+
+def _query_bucketed_numeric(conn, source_table, ref, frm_ts, to_ts, step, is_bool=False):
+    """Return {bucket_ts: avg_or_bool} for [frm_ts, to_ts], using rollups_5m/rollups_1h when populated."""
+    frm_i, to_i, st_i = int(frm_ts), int(to_ts), int(step)
+    if st_i in (300, 3600):
+        rtbl = "rollups_5m" if st_i == 300 else "rollups_1h"
+        b_lo = (frm_i // st_i) * st_i
+        b_hi = (to_i // st_i) * st_i
+        try:
+            has_any = conn.execute("SELECT 1 FROM %s WHERE ref = ? LIMIT 1" % rtbl, (ref,)).fetchone()
+            if has_any:
+                rows = conn.execute(
+                    "SELECT bucket, avg FROM %s WHERE ref = ? AND bucket >= ? AND bucket <= ? ORDER BY bucket ASC" % rtbl,
+                    (ref, b_lo, b_hi),
+                ).fetchall()
+                return {int(b): (bool(v >= 0.5) if is_bool else float(v)) for b, v in rows if v is not None}
+        except sqlite3.OperationalError:
+            pass
+    try:
+        rows = conn.execute(
+            "SELECT (ts / ?) * ? AS b, AVG(value) FROM %s WHERE ref = ? AND ts >= ? AND ts <= ? GROUP BY b ORDER BY b ASC" % source_table,
+            (st_i, st_i, ref, frm_i, to_i),
+        ).fetchall()
+        return {int(b): (bool(v >= 0.5) if is_bool else float(v)) for b, v in rows if v is not None}
+    except sqlite3.OperationalError:
+        return {}
+
+
+def _build_aligned_matrix(num_cols, rle_cols, frm_ts, to_ts, step):
+    """Assemble (sorted_ts_list, ts_map) with on-the-fly RLE forward-fill (raw or bucketed)."""
+    ts_map = {}
+    if step is None:
+        all_ts = set()
+        for k, m in num_cols.items():
+            for ts, v in m.items():
+                all_ts.add(ts)
+                ts_map.setdefault(ts, {})[k] = v
+        for k, (_, pts) in rle_cols.items():
+            for ts, _ in pts:
+                all_ts.add(ts)
+        if not all_ts and any(seed is not None for seed, _ in rle_cols.values()):
+            all_ts.add(int(frm_ts) if int(frm_ts) > 0 else int(to_ts))
+        ts_list = sorted(all_ts)
+        for ts in ts_list:
+            ts_map.setdefault(ts, {})
+        for k, (seed, pts) in rle_cols.items():
+            cur, idx, n = seed, 0, len(pts)
+            for ts in ts_list:
+                while idx < n and pts[idx][0] <= ts:
+                    cur = pts[idx][1]
+                    idx += 1
+                if cur is not None:
+                    ts_map[ts][k] = cur
+        return ts_list, ts_map
+
+    all_b = set()
+    for k, m in num_cols.items():
+        for b, v in m.items():
+            all_b.add(b)
+            ts_map.setdefault(b, {})[k] = v
+    for k, (_, pts) in rle_cols.items():
+        for ts, _ in pts:
+            all_b.add((int(ts) // step) * step)
+    if all_b:
+        first_b, last_b = min(all_b), max(all_b)
+        ts_list = list(range(first_b, last_b + 1, step))
+    elif any(seed is not None for seed, _ in rle_cols.values()):
+        b0 = ((int(frm_ts) if int(frm_ts) > 0 else int(to_ts)) // step) * step
+        ts_list = [b0]
+    else:
+        ts_list = []
+    for b in ts_list:
+        ts_map.setdefault(b, {})
+    for k, (seed, pts) in rle_cols.items():
+        cur, idx, n = seed, 0, len(pts)
+        for b in ts_list:
+            end_ts = b + step - 1
+            while idx < n and pts[idx][0] <= end_ts:
+                cur = pts[idx][1]
+                idx += 1
+            if cur is not None:
+                ts_map[b][k] = cur
+    return ts_list, ts_map
+
+
+def _csv_cell(v, m=None, aligned=False):
+    if v is None or v == "":
+        return ""
+    if isinstance(v, bool):
+        return v
+    if aligned and isinstance(v, float):
+        d = int(m.get("digits", 1)) if m else 1
+        return round(v, max(d + 2, 4))
+    return v
+
+
+def _export_page_matrix(page, frm, to, keys, db_path=None, align="raw"):
+    align_norm, step, align_label = _parse_align(align)
+    dbp = db_path or HISTORY_DB
+    now = int(time.time())
+    to_ts = int(to) if to is not None else now
+    frm_ts = int(frm) if frm is not None else (to_ts - 86400)
+    if frm_ts > to_ts:
+        frm_ts, to_ts = to_ts, frm_ts
+
+    metrics_by_key = {m["key"]: m for m in page.get("metrics") or []}
+    num_cols = {}
+    rle_cols = {}
+    unmat_computed = []
+    first_ts = None
+
+    if os.path.isfile(dbp):
+        conn = sqlite3.connect("file:%s?mode=ro" % dbp, uri=True, timeout=5.0)
+        try:
+            for k in keys:
+                m = metrics_by_key.get(k)
+                if not m:
+                    continue
+                tier = m.get("tier")
+                is_bool = (m.get("type") == "bool" or m.get("unit") == "bool")
+                if tier in ("raw", "derived"):
+                    src = m.get("source")
+                    if not src:
+                        continue
+                    is_txt = m.get("type") == "text"
+                    if not is_txt:
+                        # Check readings_text if readings has no rows (defensive)
+                        try:
+                            has_num = conn.execute("SELECT 1 FROM readings WHERE ref = ? LIMIT 1", (src,)).fetchone()
+                            if not has_num and conn.execute("SELECT 1 FROM readings_text WHERE ref = ? LIMIT 1", (src,)).fetchone():
+                                is_txt = True
+                        except sqlite3.OperationalError:
+                            pass
+                    if is_txt:
+                        rle_cols[k] = _query_rle_with_seed(conn, "readings_text", src, frm_ts, to_ts)
+                    elif step is None:
+                        pts = _query_ref_series(conn, src, frm_ts, to_ts, is_text=False)
+                        num_cols[k] = {int(ts): float(v) for ts, v in pts if v is not None}
+                    else:
+                        num_cols[k] = _query_bucketed_numeric(conn, "readings", src, frm_ts, to_ts, step, is_bool=is_bool)
+                elif tier == "computed":
+                    cref = rollups.computed_ref(page["id"], k)
+                    mat = rollups.has_materialized_computed(conn, cref)
+                    if mat == "text":
+                        rle_cols[k] = _query_rle_with_seed(conn, "computed_text", cref, frm_ts, to_ts)
+                    elif mat == "number":
+                        if step is None:
+                            pts = _query_ref_series_table(conn, cref, frm_ts, to_ts, "computed_readings", "value")
+                            num_cols[k] = {
+                                int(ts): (bool(v >= 0.5) if is_bool else float(v))
+                                for ts, v in pts if v is not None
+                            }
+                        else:
+                            num_cols[k] = _query_bucketed_numeric(conn, "computed_readings", cref, frm_ts, to_ts, step, is_bool=is_bool)
+                    elif mat is None:
+                        unmat_computed.append(k)
+        finally:
+            conn.close()
+
+    if unmat_computed:
+        data = query_page_data(page, frm=frm_ts, to=to_ts, max_pts=6000, db_path=dbp, downsample=False)
+        first_ts = (data.get("range") or {}).get("first_ts")
+        for k in unmat_computed:
+            pts = data["series"].get(k) or []
+            if pts and isinstance(pts[-1][1], str):
+                rle_cols[k] = (None, [[int(pt[0]), pt[1]] for pt in pts if pt[1] is not None])
+            elif step is None:
+                num_cols[k] = {int(pt[0]): pt[1] for pt in pts if pt[1] is not None}
+            else:
+                m = metrics_by_key.get(k) or {}
+                is_bool = (m.get("type") == "bool" or m.get("unit") == "bool")
+                buckets = {}
+                for pt in pts:
+                    if pt[1] is None:
+                        continue
+                    b = (int(pt[0]) // step) * step
+                    buckets.setdefault(b, []).append(1.0 if pt[1] is True else (0.0 if pt[1] is False else float(pt[1])))
+                num_cols[k] = {
+                    b: (bool((sum(vs) / len(vs)) >= 0.5) if is_bool else (sum(vs) / len(vs)))
+                    for b, vs in buckets.items()
+                }
+
+    ts_list, ts_map = _build_aligned_matrix(num_cols, rle_cols, frm_ts, to_ts, step)
+    rg = {"from": frm_ts, "to": to_ts, "first_ts": first_ts or (ts_list[0] if ts_list else None)}
+    return ts_list, ts_map, rg, align_norm, step, align_label
+
+
+def export_page_csv(page, frm=None, to=None, db_path=None, keys=None, align="raw"):
     metrics = page.get("metrics") or []
+    metrics_by_key = {m["key"]: m for m in metrics}
     if keys is None:
         keys = [m["key"] for m in metrics]
-    ts_map = {}
-    for k in keys:
-        for pt in data["series"].get(k) or []:
-            ts = int(pt[0])
-            ts_map.setdefault(ts, {})[k] = pt[1]
+    ts_list, ts_map, _, _, step, _ = _export_page_matrix(page, frm, to, keys, db_path=db_path, align=align)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ts"] + keys)
-    for ts in sorted(ts_map.keys()):
+    aligned = step is not None
+    for ts in ts_list:
         row = ts_map[ts]
-        w.writerow([ts] + [row.get(k, "") for k in keys])
+        w.writerow([ts] + [_csv_cell(row.get(k, ""), metrics_by_key.get(k), aligned=aligned) for k in keys])
     return buf.getvalue()
 
 
@@ -1500,13 +1735,9 @@ def export_selection(page, charts=None, axes=None):
     return keys, columns, suffix
 
 
-def _export_rows(page, frm, to, keys, db_path=None):
-    data = query_page_data(page, frm=frm, to=to, max_pts=6000, db_path=db_path, downsample=False)
-    ts_map = {}
-    for k in keys:
-        for pt in data["series"].get(k) or []:
-            ts_map.setdefault(int(pt[0]), {})[k] = pt[1]
-    return data, ts_map
+def _export_rows(page, frm, to, keys, db_path=None, align="raw"):
+    ts_list, ts_map, rg, _, _, align_label = _export_page_matrix(page, frm, to, keys, db_path=db_path, align=align)
+    return {"range": rg, "align_label": align_label, "ts_list": ts_list}, ts_map
 
 
 def _taipei(ts):
@@ -1528,7 +1759,7 @@ def _txt_cell(v, m):
     return str(v)
 
 
-def export_page_txt(page, frm=None, to=None, db_path=None, keys=None, columns=None):
+def export_page_txt(page, frm=None, to=None, db_path=None, keys=None, columns=None, align="raw"):
     """t132u: human-readable TXT export. '#' comment header (page, range in Asia/Taipei, columns and
     units), then fixed-width aligned columns: ts, time (Asia/Taipei), then the values.
     columns (from export_selection) gives one column per selected axis, headed
@@ -1536,7 +1767,7 @@ def export_page_txt(page, frm=None, to=None, db_path=None, keys=None, columns=No
     metrics = {m["key"]: m for m in page.get("metrics") or []}
     if keys is None:
         keys = [m["key"] for m in page.get("metrics") or []]
-    data, ts_map = _export_rows(page, frm, to, keys, db_path)
+    data, ts_map = _export_rows(page, frm, to, keys, db_path, align=align)
     if columns is None:
         columns = [{"key": k, "chart": None, "axis": None} for k in keys]
     charts = {c.get("id"): c for c in page.get("charts") or []}
@@ -1574,7 +1805,7 @@ def export_page_txt(page, frm=None, to=None, db_path=None, keys=None, columns=No
     rng = "%s  to  %s" % (_taipei(a) if a else "?", _taipei(b) if b else "?")
     lines = ["# Room IoT export: %s (%s)" % (page.get("title") or page.get("id"), page.get("id")),
              "# Range: %s (Asia/Taipei, UTC+8)" % rng,
-             "# Rows: %d" % len(rows),
+             "# Rows: %d  |  Interval: %s" % (len(rows), data.get("align_label", "Raw (RLE expanded)")),
              "#"]
     lines.append(fmt(heads))
     if any(units):
@@ -1798,8 +2029,9 @@ def sensor_storage_estimate(d, st=None, db_path=None):
     }
 
 
-def _sensor_export_rows(eff, frm, to, keys=None, db_path=None):
-    """Full-resolution rows directly from readings + readings_text for one sensor."""
+def _sensor_export_rows(eff, frm, to, keys=None, db_path=None, align="raw"):
+    """Rows for one sensor from readings + readings_text, with RLE expansion and optional alignment."""
+    _, step, align_label = _parse_align(align)
     dbp = db_path or HISTORY_DB
     sid = eff["id"]
     now = int(time.time())
@@ -1820,45 +2052,52 @@ def _sensor_export_rows(eff, frm, to, keys=None, db_path=None):
         sel = [meta_by_key[k] for k in keys if k in meta_by_key]
     else:
         sel = all_meta
-    by_ts = {}
+    num_cols = {}
+    rle_cols = {}
     if os.path.isfile(dbp) and sel:
         conn = sqlite3.connect("file:%s?mode=ro" % dbp, uri=True, timeout=5.0)
         try:
             for m in sel:
                 ref = "%s.%s" % (sid, m["key"])
                 is_txt = m["type"] == "text"
-                tbl = "readings_text" if is_txt else "readings"
-                col = "text" if is_txt else "value"
-                try:
-                    rows = conn.execute(
-                        "SELECT ts, %s FROM %s WHERE ref = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC" % (col, tbl),
-                        (ref, frm_ts, to_ts),
-                    ).fetchall()
-                except sqlite3.OperationalError:
-                    rows = []
-                for ts, val in rows:
-                    by_ts.setdefault(int(ts), {})[m["key"]] = val
+                is_bool = m["type"] == "bool" or m["unit"] == "bool"
+                if not is_txt:
+                    try:
+                        has_num = conn.execute("SELECT 1 FROM readings WHERE ref = ? LIMIT 1", (ref,)).fetchone()
+                        if not has_num and conn.execute("SELECT 1 FROM readings_text WHERE ref = ? LIMIT 1", (ref,)).fetchone():
+                            is_txt = True
+                    except sqlite3.OperationalError:
+                        pass
+                if is_txt:
+                    rle_cols[m["key"]] = _query_rle_with_seed(conn, "readings_text", ref, frm_ts, to_ts)
+                elif step is None:
+                    pts = _query_ref_series(conn, ref, frm_ts, to_ts, is_text=False)
+                    num_cols[m["key"]] = {int(ts): float(v) for ts, v in pts if v is not None}
+                else:
+                    num_cols[m["key"]] = _query_bucketed_numeric(conn, "readings", ref, frm_ts, to_ts, step, is_bool=is_bool)
         finally:
             conn.close()
-    return sel, by_ts, frm_ts, to_ts
+    ts_list, by_ts = _build_aligned_matrix(num_cols, rle_cols, frm_ts, to_ts, step)
+    return sel, ts_list, by_ts, frm_ts, to_ts, step, align_label
 
 
-def export_sensor_csv(eff, frm=None, to=None, keys=None, db_path=None):
-    sel, by_ts, _, _ = _sensor_export_rows(eff, frm, to, keys=keys, db_path=db_path)
+def export_sensor_csv(eff, frm=None, to=None, keys=None, db_path=None, align="raw"):
+    sel, ts_list, by_ts, _, _, step, _ = _sensor_export_rows(eff, frm, to, keys=keys, db_path=db_path, align=align)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ts", "time_taipei"] + [m["key"] for m in sel])
-    for ts in sorted(by_ts):
+    aligned = step is not None
+    for ts in ts_list:
         row = by_ts[ts]
-        w.writerow([ts, _taipei(ts)] + ["" if row.get(m["key"]) is None else row.get(m["key"]) for m in sel])
+        w.writerow([ts, _taipei(ts)] + [_csv_cell(row.get(m["key"]), m, aligned=aligned) for m in sel])
     return buf.getvalue()
 
 
-def export_sensor_txt(eff, frm=None, to=None, keys=None, db_path=None):
-    sel, by_ts, _, _ = _sensor_export_rows(eff, frm, to, keys=keys, db_path=db_path)
+def export_sensor_txt(eff, frm=None, to=None, keys=None, db_path=None, align="raw"):
+    sel, ts_list, by_ts, _, _, _, align_label = _sensor_export_rows(eff, frm, to, keys=keys, db_path=db_path, align=align)
     headers = ["time_taipei"] + [("%s (%s)" % (m["label"], m["unit"]) if m["unit"] else m["label"]) for m in sel]
     rows_out = []
-    for ts in sorted(by_ts):
+    for ts in ts_list:
         row = by_ts[ts]
         cells = [_taipei(ts)]
         for m in sel:
@@ -1869,7 +2108,8 @@ def export_sensor_txt(eff, frm=None, to=None, keys=None, db_path=None):
         for i, c in enumerate(r):
             if len(c) > widths[i]:
                 widths[i] = len(c)
-    lines = ["  ".join(h.ljust(widths[i]) for i, h in enumerate(headers))]
+    lines = ["# Interval: %s" % align_label,
+             "  ".join(h.ljust(widths[i]) for i, h in enumerate(headers))]
     lines.append("  ".join("-" * w for w in widths))
     for r in rows_out:
         lines.append("  ".join((c.rjust(widths[i]) if i > 0 and _isnum(c) else c.ljust(widths[i])) for i, c in enumerate(r)))

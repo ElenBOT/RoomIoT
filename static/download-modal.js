@@ -62,6 +62,18 @@
     const tree = el("div", "dlm-tree"); tree.id = "dlmTree";
     cs.appendChild(tree);
 
+    // interval (alignment / resampling)
+    const isec = el("div", "dlm-sec dlm-fmt");
+    isec.appendChild(el("div", "dlm-lbl", "Interval"));
+    const ig = el("div", "dlm-fmtopts"); ig.setAttribute("role", "radiogroup"); ig.setAttribute("aria-label", "Interval");
+    [["raw", "Raw"], ["1m", "1m"], ["5m", "5m"], ["1h", "1h"]].forEach(([v, txt]) => {
+      const lab = el("label");
+      const r = el("input"); r.type = "radio"; r.name = "dlmAlign"; r.value = v; r.id = "dlmAlign_" + v; r.checked = v === "raw";
+      lab.append(r, el("span", null, txt));
+      ig.appendChild(lab);
+    });
+    isec.appendChild(ig);
+
     // format
     const fs = el("div", "dlm-sec dlm-fmt");
     fs.appendChild(el("div", "dlm-lbl", "Format"));
@@ -80,7 +92,7 @@
     const dl = el("button", "sm primary", "Download"); dl.type = "button"; dl.id = "dlmGo";
     foot.append(msg, cancel, dl);
 
-    box.append(head, rs, cs, fs, foot);
+    box.append(head, rs, cs, isec, fs, foot);
     root.append(scrim, box);
     document.body.appendChild(root);
 
@@ -106,6 +118,7 @@
     ["from", "to"].forEach((k) => ["Date", "H", "M"].forEach((p) => {
       root.querySelector("#dlm_" + k + p).addEventListener("input", () => { if (st) st.edited = true; });
     }));
+    ig.addEventListener("change", (e) => { if (st && e.target.name === "dlmAlign") st.align = e.target.value; });
     fg.addEventListener("change", (e) => { if (st && e.target.name === "dlmFmt") st.format = e.target.value; });
     dl.addEventListener("click", () => {
       if (!st || dl.disabled) return;
@@ -280,6 +293,7 @@
       u += "&to=" + Math.floor(st.to);
       const picked = (st.sensorKeys || []).filter((x) => x.input.checked).map((x) => x.key);
       if (picked.length) u += "&keys=" + encodeURIComponent(picked.join(","));
+      u += "&align=" + encodeURIComponent(st.align || "raw");
       u += "&format=" + (st.format || "csv");
       return u;
     }
@@ -303,6 +317,7 @@
         else list.forEach((a) => { u += "&axis=" + encodeURIComponent(cid) + ":" + a.axis; });
       });
     }
+    u += "&align=" + encodeURIComponent(st.align || "raw");
     u += "&format=" + (st.format || "csv");
     return u;
   }
@@ -320,9 +335,11 @@
     const n = now();
     const mySeq = ++seq;
     st = { pageId: opts.pageId || null, page: opts.page || null, sensorId: opts.sensorId || null, driver: opts.driver || null,
-           format: "csv", preset: null, all: false, badRange: false, edited: false,
+           format: "csv", align: opts.align || "raw", preset: null, all: false, badRange: false, edited: false,
            from: opts.from != null ? Math.floor(opts.from) : n - 86400, to: opts.to != null ? Math.floor(opts.to) : n,
            firstTs: null, axes: [], sensorKeys: [] };
+    root.querySelectorAll('input[name="dlmFmt"]').forEach((r) => { r.checked = r.value === st.format; });
+    root.querySelectorAll('input[name="dlmAlign"]').forEach((r) => { r.checked = r.value === st.align; });
     if (opts.preset !== undefined && opts.preset !== null) {
       st.preset = Number(opts.preset);
       if (st.preset === 0) { st.all = true; st.from = st.from || 0; }

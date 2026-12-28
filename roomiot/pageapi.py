@@ -474,6 +474,9 @@ def handle(h, path, method):
                 fmt = (q["format"][0] if "format" in q and q["format"][0] else "csv").lower()
                 if fmt not in ("csv", "txt"):
                     return _j(h, 400, {"ok": False, "error": "format must be csv or txt"})
+                align = (q["align"][0] if "align" in q and q["align"][0] else "raw").lower()
+                if align not in pages.EXPORT_ALIGNS:
+                    return _j(h, 400, {"ok": False, "error": "align must be one of: raw, 1m, 5m, 1h"})
                 chart_vals = [v for v in q.get("chart", [])]
                 axis_vals = [v for v in q.get("axis", [])]
                 # t132u: multi-selection when sel=1, when an axis is "chart_id:axis_no", or when a
@@ -497,12 +500,13 @@ def handle(h, path, method):
                 except ValueError as e:
                     return _j(h, 400, {"ok": False, "error": str(e)})
                 if fmt == "txt":
-                    text = pages.export_page_txt(p, frm=frm, to=to, keys=keys, columns=columns)
+                    text = pages.export_page_txt(p, frm=frm, to=to, keys=keys, columns=columns, align=align)
                     ctype = "text/plain; charset=utf-8"
                 else:
-                    text = pages.export_page_csv(p, frm=frm, to=to, keys=keys)
+                    text = pages.export_page_csv(p, frm=frm, to=to, keys=keys, align=align)
                     ctype = "text/csv; charset=utf-8"
-                safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in pid + suffix)
+                align_sfx = "" if align == "raw" else ("-" + align)
+                safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in pid + suffix + align_sfx)
                 return h._send(
                     200,
                     text,
