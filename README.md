@@ -71,8 +71,7 @@ Start with this README, then follow the path that matches what you want to do.
 
 ### I want to develop RoomIoT or add hardware (developers and AI agents)
 
-1. [docs/architecture.md](docs/architecture.md): processes, data flow and the main files.
-   For maintenance and refactoring, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is the detailed reference: storage engine, export pipeline, live updates, MQTT, alerts, extension guides and operations.
+1. [docs/architecture.md](docs/architecture.md): system overview, module map, storage engine, export pipeline, live updates, MQTT, alerts, extension guides and operations.
 2. [docs/driver-guide.md](docs/driver-guide.md): how to add a sensor driver, the manifest reference and the C plugin skeleton.
 3. [docs/sensors-and-manifests.md](docs/sensors-and-manifests.md): driver folders, preferences and derived readings.
 4. [docs/http-api.md](docs/http-api.md): HTTP endpoints.
