@@ -1421,7 +1421,7 @@ function boot(){
   wireT116u();
   installAddButton();
   load();
-  TIMER=setInterval(()=>{ if(!doc().hidden) load(); },15000);
+  if(G.RoomIoTLive){ G.RoomIoTLive.subscribe(()=>{ if(!doc().hidden) load(); },{debounceMs:600,fallbackMs:30000}); } else { TIMER=setInterval(()=>{ if(!doc().hidden) load(); },15000); }
 }
 if(typeof module!=="undefined") module.exports={summary, liveRows, showDict, ago, fmtVal, statusOf, itemsOf, hwCheck};
 if(G.document && !(typeof module!=="undefined" && !G.document.getElementById("sdMain"))) G.document.addEventListener("DOMContentLoaded",boot);

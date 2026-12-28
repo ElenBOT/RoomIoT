@@ -246,7 +246,7 @@
     MO = new MutationObserver(() => { if (!rendering && PAGES) paint(); });
     MO.observe(grid, { childList: true });
     load();
-    setInterval(load, 10000);
+    if (W.RoomIoTLive) { W.RoomIoTLive.subscribe(() => load(), { debounceMs: 600, fallbackMs: 30000 }); } else { setInterval(() => { if (!document.hidden) load(); }, 10000); }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", hook);

@@ -13,12 +13,15 @@ The old get() script helpers below (default_get, deps, graph, ...) only remain f
 output definitions in sensors/*.json (IR LED, RF 433); real sensors no longer use them.
 """
 import ast
+import atexit
 import json
 import os
 import sqlite3
 import db as _db
+import events as _events
 import threading
 import time
+import weakref
 
 import drivers
 import sensorbox
@@ -29,6 +32,7 @@ DEFAULT_GET = 'def get():\n    return ctx["%s"]["%s"]\n'
 FEELS_GET = ('def get():\n    # computed here from the two numbers acquire() stored\n'
              '    return rnd(apparent_temp(ctx["%s"]["temp"], ctx["%s"]["hum"]), 1)\n')
 HISTORY_DAYS = rollups.HISTORY_DAYS
+HISTORY_FLUSH_S = float(os.environ.get("ROOMIOT_FLUSH_S", "10"))
 SNAPSHOT_S = 900
 
 
@@ -214,7 +218,7 @@ def _ensure_tables(db):
 class Pipe:
     """Background watcher: polls the ctx dir (mtime) once a second and recomputes affected readings."""
 
-    def __init__(self, load_defs, interval=1.0, history_path=None):
+    def __init__(self, load_defs, interval=1.0, history_path=None, flush_interval=None):
         self.load_defs = load_defs
         self.interval = interval
         self.lock = threading.Lock()
@@ -222,22 +226,55 @@ class Pipe:
         self.errors = 0
         self.last_snapshot = 0
         self.history_path = history_path or os.path.join(sensorbuild._data(), "history.db")
+        if flush_interval is None:
+            self.flush_interval = float(os.environ.get("ROOMIOT_FLUSH_S", str(HISTORY_FLUSH_S)))
+        else:
+            self.flush_interval = float(flush_interval)
+        self._buf_lock = threading.Lock()
+        self._buf_num = []
+        self._buf_txt = []
+        self._buf_sensors = set()
+        self._last_flush = time.monotonic()
+        self._stop_event = threading.Event()
+        self._atexit_registered = False
         self.thread = None
         self.runs = 0
 
     def start(self):
         if not self.thread:
+            self._stop_event.clear()
             rollups.ensure_backfill_async(self.history_path)
+            if not self._atexit_registered:
+                self._atexit_registered = True
+                wref = weakref.ref(self)
+                def _flush_on_exit():
+                    inst = wref()
+                    if inst is not None:
+                        try:
+                            inst.flush(force=True)
+                        except Exception:  # noqa: BLE001
+                            pass
+                atexit.register(_flush_on_exit)
             self.thread = threading.Thread(target=self._loop, name="sensor-pipe", daemon=True)
             self.thread.start()
 
+    def stop(self):
+        """Stop the background loop cleanly and flush any RAM-buffered rows to SQLite."""
+        self._stop_event.set()
+        t = self.thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=5.0)
+        self.thread = None
+        return self.flush(force=True)
+
     def _loop(self):
-        while True:
+        while not self._stop_event.is_set():
             try:
                 self.poll()
+                self.maybe_flush()
             except Exception:  # noqa: BLE001 — never let the watcher die
                 self.errors += 1
-            time.sleep(self.interval)
+            self._stop_event.wait(self.interval)
 
     def poll(self):
         """One watcher pass: for every sensor whose pool file changed, store raw + derived readings
@@ -278,40 +315,104 @@ class Pipe:
 
     def status(self):
         with self.lock:
+            with self._buf_lock:
+                buffered = len(self._buf_num) + len(self._buf_txt)
             return {"docs": {k: {x: v.get(x) for x in ("ts", "status", "seq", "error", "values")} for k, v in self.docs.items()},
-                    "readings": len(self.cache), "runs": self.runs, "errors": self.errors, "ctx_dir": sensorbuild.ctx_dir()}
+                    "readings": len(self.cache), "runs": self.runs, "errors": self.errors,
+                    "buffered_rows": buffered, "flush_interval_s": self.flush_interval,
+                    "ctx_dir": sensorbuild.ctx_dir()}
 
     # dev-only history, separate from production's readings.db
     def _history(self, res):
-        """Numbers → readings(ts, ref, value REAL) as before; t93u: strings → readings_text(ts, ref, text),
-        a separate table, so every numeric query (AVG, charts, CSV) keeps working unchanged."""
+        """Buffer incoming rows in RAM and flush in a single SQLite transaction every flush_interval seconds.
+        Numbers → readings(ts, ref, value REAL); strings → readings_text(ts, ref, text) via RLE."""
         rows = [(int(r["ts"]), ref, float(r["value"])) for ref, r in res.items()
                 if isinstance(r.get("value"), (int, float)) and r.get("ts") is not None]
         trows = [(int(r["ts"]), ref, r["text"]) for ref, r in res.items()
                  if isinstance(r.get("text"), str) and r.get("ts") is not None]
         if not rows and not trows:
             return
-        os.makedirs(os.path.dirname(self.history_path), exist_ok=True)
-        with _db.open_rw(self.history_path, timeout=5) as db:
-            _ensure_tables(db)
-            db.executemany("INSERT OR REPLACE INTO readings VALUES (?, ?, ?)", rows)
-            rollups.insert_rle_text_rows(db, "readings_text", trows)
-            rollups.on_new_samples(db, rows, trows)
-            if self.runs % 500 == 1:
-                rollups.prune_old(db, days=HISTORY_DAYS)
+        with self._buf_lock:
+            self._buf_num.extend(rows)
+            self._buf_txt.extend(trows)
+            for _, ref, _ in rows:
+                self._buf_sensors.add(ref.split(".", 1)[0])
+            for _, ref, _ in trows:
+                self._buf_sensors.add(ref.split(".", 1)[0])
+            due = self.flush_interval <= 0 or (time.monotonic() - self._last_flush) >= self.flush_interval
+        if due:
+            self.flush(force=True)
+
+    def maybe_flush(self):
+        """Flush buffered rows if flush_interval has elapsed (called on every _loop tick)."""
+        with self._buf_lock:
+            has_data = bool(self._buf_num or self._buf_txt)
+            due = has_data and (self.flush_interval <= 0 or (time.monotonic() - self._last_flush) >= self.flush_interval)
+        if due:
+            return self.flush(force=True)
+        return 0
+
+    def flush(self, force=True):
+        """Write all RAM-buffered rows to history.db in one transaction and publish an SSE sample event."""
+        with self._buf_lock:
+            if not self._buf_num and not self._buf_txt:
+                self._last_flush = time.monotonic()
+                return 0
+            if not force and self.flush_interval > 0 and (time.monotonic() - self._last_flush) < self.flush_interval:
+                return 0
+            rows = self._buf_num
+            trows = self._buf_txt
+            sensors = sorted(self._buf_sensors)
+            self._buf_num = []
+            self._buf_txt = []
+            self._buf_sensors = set()
+            self._last_flush = time.monotonic()
+        os.makedirs(os.path.dirname(self.history_path) or ".", exist_ok=True)
+        try:
+            with _db.open_rw(self.history_path, timeout=5) as db:
+                _ensure_tables(db)
+                if rows:
+                    db.executemany("INSERT OR REPLACE INTO readings VALUES (?, ?, ?)", rows)
+                if trows:
+                    rollups.insert_rle_text_rows(db, "readings_text", trows)
+                rollups.on_new_samples(db, rows, trows)
+                if self.runs % 500 == 1:
+                    rollups.prune_old(db, days=HISTORY_DAYS)
+        except Exception:
+            with self._buf_lock:
+                self._buf_num = rows + self._buf_num
+                self._buf_txt = trows + self._buf_txt
+                self._buf_sensors.update(sensors)
+            raise
+        try:
+            ts_list = [r[0] for r in rows] + [r[0] for r in trows]
+            _events.BUS.publish("sample", {
+                "ts": max(ts_list) if ts_list else int(time.time()),
+                "sensors": sensors,
+                "count": len(rows) + len(trows),
+            })
+        except Exception:  # noqa: BLE001
+            pass
+        return len(rows) + len(trows)
 
     def history(self, ref, frm, to, limit=20000):
         """[(ts, value)] of one reading; value is a str for text readings (readings_text)."""
+        with self._buf_lock:
+            has_buf = bool(self._buf_num or self._buf_txt)
+        if has_buf:
+            self.flush(force=True)
         if not os.path.exists(self.history_path):
             return []
-        with _db.open_rw(self.history_path, timeout=5) as db:
-            _ensure_tables(db)
-            rows = db.execute("SELECT ts, value FROM readings WHERE ref = ? AND ts BETWEEN ? AND ? ORDER BY ts LIMIT ?",
-                              (ref, int(frm), int(to), int(limit))).fetchall()
-            if rows:
-                return rows
-            return db.execute("SELECT ts, text FROM readings_text WHERE ref = ? AND ts BETWEEN ? AND ? ORDER BY ts LIMIT ?",
-                              (ref, int(frm), int(to), int(limit))).fetchall()
+        try:
+            with _db.open_ro(self.history_path, timeout=5) as db:
+                rows = db.execute("SELECT ts, value FROM readings WHERE ref = ? AND ts BETWEEN ? AND ? ORDER BY ts LIMIT ?",
+                                  (ref, int(frm), int(to), int(limit))).fetchall()
+                if rows:
+                    return rows
+                return db.execute("SELECT ts, text FROM readings_text WHERE ref = ? AND ts BETWEEN ? AND ? ORDER BY ts LIMIT ?",
+                                  (ref, int(frm), int(to), int(limit))).fetchall()
+        except sqlite3.OperationalError:
+            return []
 
     def _snapshot(self, docs):
         """Optional, infrequent copy of the tmpfs ctx to disk (a reboot clears tmpfs)."""

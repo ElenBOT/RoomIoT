@@ -4,6 +4,7 @@ import copy
 import json
 import os
 import db as _db
+import events as _events
 import threading
 import re
 import urllib.parse
@@ -213,6 +214,13 @@ def _encode_delta_columns(series):
     return enc
 
 
+def _emit_config(detail=None):
+    try:
+        _events.BUS.publish('config', {'scope': 'pages', 'detail': detail})
+    except Exception:
+        pass
+
+
 def _j(h, code, obj):
     return h._send(code, json.dumps(obj, ensure_ascii=False))
 
@@ -332,6 +340,7 @@ def handle(h, path, method):
                 if method == "POST":
                     body = _read_json(h)
                     created = pages.upsert_page(body, create_only=True)
+                    _emit_config('create')
                     return _j(h, 201, {"ok": True, "page": created})
                 return _j(h, 405, {"ok": False, "error": "GET or POST"})
 
@@ -342,6 +351,7 @@ def handle(h, path, method):
                 body = _read_json(h)
                 try:
                     saved = pages.set_pages_nav(body.get("pages") if isinstance(body, dict) else None)
+                    _emit_config("nav")
                 except pages.PageError as e:
                     return _j(h, 400, {"ok": False, "error": str(e)})
                 return _j(h, 200, {"ok": True, "pages": saved})
@@ -413,6 +423,7 @@ def handle(h, path, method):
                     if not str(body.get("id") or "").strip():
                         body["id"] = pid
                     saved = pages.rename_and_upsert_page(pid, body)
+                    _emit_config('update')
                     resp = {"ok": True, "page": saved}
                     if saved["id"] != pid:
                         detectors.rename_page_dir(pid, saved["id"])
@@ -426,6 +437,7 @@ def handle(h, path, method):
                     return _j(h, 200, resp)
                 if method == "DELETE":
                     pages.delete_page(pid)
+                    _emit_config('delete')
                     detectors.remove_page_dir(pid)
                     return _j(h, 200, {"ok": True, "deleted": pid})
                 return _j(h, 405, {"ok": False, "error": "GET, PUT, or DELETE"})

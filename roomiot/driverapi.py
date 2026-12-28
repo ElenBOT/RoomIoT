@@ -14,6 +14,7 @@ the plugin and raw readings are defined by drivers/<id>/manifest.json (see docs/
 """
 import os
 import time
+import events as _events
 import urllib.parse
 
 import drivers
@@ -230,7 +231,15 @@ def payload(sid=None):
             "guide": "docs/driver-guide.md", "warnings": drivers.manifests()[1]}
 
 
+def _emit_config(detail=None):
+    try:
+        _events.BUS.publish('config', {'scope': 'drivers', 'detail': detail})
+    except Exception:
+        pass
+
+
 def _apply_sensord():
+    _emit_config('sensord')
     import sensordapi
     return sensordapi.reload_sensord()
 

@@ -784,7 +784,7 @@ function boot(){
   addEventListener("resize",()=>{ clearTimeout(boot._r); boot._r=setTimeout(renderCards,200); });
   if(window.RoomSensors){ RoomSensors.onChange(()=>{ renderCards(); }); RoomSensors.load(); }
   refresh(true); loadSettings();
-  setInterval(refresh,15000);
+  if(window.RoomIoTLive){ RoomIoTLive.subscribe(()=>refresh(),{debounceMs:600,fallbackMs:30000}); } else { setInterval(()=>{ if(typeof document==="undefined"||!document.hidden) refresh(); },15000); }
   try{ const e=new URLSearchParams(location.search).get("edit"); if(e){ const go=()=>{ if(reg().devices.some(d=>d.id===e)) openWizard(e); }; setTimeout(go,300); } }catch(_){}
 }
 if(typeof document!=="undefined") document.addEventListener("DOMContentLoaded",boot);

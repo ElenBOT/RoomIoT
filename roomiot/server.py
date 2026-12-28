@@ -30,11 +30,14 @@ the scheduler thread stops on reboot until 8081 is started again.
 Set CTL_NOSCHED=1 to serve /ctl/* without starting the scheduler (tests).
 """
 import gzip
+import hashlib
 import http.server
 import json
 import os
 import paths
+import queue
 import re
+import signal
 import socket
 import socketserver
 import sys
@@ -42,6 +45,8 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+
+import events as _events
 
 try:
     import acdev as _acdev
@@ -196,6 +201,21 @@ def inject_top_nav(body, path_with_query):
     return new.encode("utf-8") if n else body
 
 
+def _etag_matches(header_val, etag):
+    if not header_val or not etag:
+        return False
+    norm = etag[2:] if etag.startswith("W/") else etag
+    for part in header_val.split(","):
+        tok = part.strip()
+        if tok == "*":
+            return True
+        if tok.startswith("W/"):
+            tok = tok[2:]
+        if tok == norm:
+            return True
+    return False
+
+
 class H(http.server.BaseHTTPRequestHandler):
     server_version = "dht-dev/1.5"
     protocol_version = "HTTP/1.1"
@@ -215,7 +235,8 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if "Cache-Control" not in extra:
+            self.send_header("Cache-Control", "no-store")
         for k, v in extra.items():
             self.send_header(k, v)
         self.end_headers()
@@ -311,11 +332,69 @@ class H(http.server.BaseHTTPRequestHandler):
         if not os.path.isfile(full):
             return self.send_error(404)
         ext = os.path.splitext(full)[1].lower()
-        with open(full, "rb") as f:
-            body = f.read()
-        if ext == ".html":
+        st = os.stat(full)
+        inm = self.headers.get("If-None-Match")
+        if ext != ".html":
+            etag = 'W/"%d-%d"' % (st.st_mtime_ns, st.st_size)
+            if _etag_matches(inm, etag):
+                return self._send_304(etag)
+            with open(full, "rb") as f:
+                body = f.read()
+        else:
+            with open(full, "rb") as f:
+                body = f.read()
             body = inject_top_nav(body, self.path)
-        return self._send(200, body, CTYPES.get(ext, "application/octet-stream"))
+            digest = hashlib.sha256(body).hexdigest()[:16]
+            etag = 'W/"%d-%d-%s"' % (st.st_mtime_ns, len(body), digest)
+            if _etag_matches(inm, etag):
+                return self._send_304(etag)
+        return self._send(200, body, CTYPES.get(ext, "application/octet-stream"),
+                          extra={"ETag": etag, "Cache-Control": "no-cache"})
+
+    def _send_304(self, etag):
+        self.send_response(304)
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        try:
+            self.wfile.flush()
+        except Exception:
+            pass
+
+    def _sse_events(self):
+        sub = _events.BUS.subscribe()
+        if sub is None:
+            return self._send(503, json.dumps({"ok": False, "error": "too many event clients"}),
+                              extra={"Retry-After": "5"})
+        cid, q = sub
+        self.close_connection = True
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            self.wfile.write(b": connected\n\n")
+            self.wfile.flush()
+            while True:
+                try:
+                    frame = q.get(timeout=_events.KEEPALIVE_S)
+                except queue.Empty:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    continue
+                if frame is None:
+                    break
+                self.wfile.write(frame)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            _events.BUS.unsubscribe(cid)
 
     def do_HEAD(self):
         self.do_GET()
@@ -470,6 +549,10 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def _hub(self):
         path0 = urllib.parse.urlparse(self.path).path.rstrip("/")
+        if path0 == "/hub/events":
+            if self.command not in ("GET", "HEAD"):
+                return self._j(405, {"ok": False, "error": "GET"})
+            return self._sse_events()
         if path0 in ("/hub/pages", "/hub/detectors") or path0.startswith(("/hub/pages/", "/hub/detectors/")):  # t99u: unified custom pages + detectors
             import pageapi
             try:
@@ -744,7 +827,7 @@ if __name__ == "__main__":
     sys.stderr.write("devserver listening on 0.0.0.0:%s (static %s)\n" % (PORT, ROOT))
     sys.stderr.flush()
     try:
-        S(("::", PORT), H).serve_forever()
+        httpd = S(("::", PORT), H)
     except OSError:
         # Some hosts cannot dual-stack-bind; fall back to IPv4-only.
         sys.stderr.write("IPv6 bind failed, falling back to 0.0.0.0:%s\n" % PORT)
@@ -759,4 +842,29 @@ if __name__ == "__main__":
                 except OSError:
                     pass
                 return req, addr
-        S4(("0.0.0.0", PORT), H).serve_forever()
+        httpd = S4(("0.0.0.0", PORT), H)
+
+    def _on_signal(signum, _frame):
+        sys.stderr.write("received signal %d, shutting down cleanly...\n" % signum)
+        sys.stderr.flush()
+        _events.BUS.close_all()
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    for _sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(_sig, _on_signal)
+        except Exception:
+            pass
+
+    try:
+        httpd.serve_forever()
+    finally:
+        _events.BUS.close_all()
+        try:
+            import sensordapi
+            if getattr(sensordapi, "PIPE", None) is not None:
+                n = sensordapi.PIPE.stop()
+                sys.stderr.write("sensorpipe flushed %d buffered rows on exit\n" % n)
+        except Exception as e:
+            sys.stderr.write("sensorpipe flush on exit failed: %r\n" % (e,))
+        httpd.server_close()

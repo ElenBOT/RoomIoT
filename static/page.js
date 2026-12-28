@@ -2309,9 +2309,15 @@
   /* live refresh like a monitoring page: reload the quick window every 30 s, keep ages ticking */
   tickHeader();
   setInterval(tickHeader, 1000);
-  setInterval(() => {
-    if (state.rangeSec && document.visibilityState !== "hidden") loadData().catch(() => {});
-  }, 30000);
+  if (G.RoomIoTLive) {
+    G.RoomIoTLive.subscribe(() => {
+      if (state.rangeSec && document.visibilityState !== "hidden") loadData().catch(() => {});
+    }, { debounceMs: 800, fallbackMs: 30000 });
+  } else {
+    setInterval(() => {
+      if (state.rangeSec && document.visibilityState !== "hidden") loadData().catch(() => {});
+    }, 30000);
+  }
 
   async function boot() {
     loadLocalPrefs();

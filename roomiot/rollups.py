@@ -97,31 +97,7 @@ def derived_ref(sensor_id, key):
 
 
 def ensure_tables(db):
-    db.execute("CREATE TABLE IF NOT EXISTS readings (ts INTEGER, ref TEXT, value REAL, PRIMARY KEY (ref, ts))")
-    db.execute("CREATE TABLE IF NOT EXISTS readings_text (ts INTEGER, ref TEXT, text TEXT, PRIMARY KEY (ref, ts))")
-    for _, tbl in TIERS:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS %s ("
-            "bucket INTEGER NOT NULL, ref TEXT NOT NULL, "
-            "avg REAL NOT NULL, min REAL NOT NULL, max REAL NOT NULL, count INTEGER NOT NULL, "
-            "PRIMARY KEY (ref, bucket))" % tbl
-        )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS computed_readings ("
-        "ts INTEGER NOT NULL, ref TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (ref, ts))"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS computed_text ("
-        "ts INTEGER NOT NULL, ref TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (ref, ts))"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS formula_hashes ("
-        "ref TEXT PRIMARY KEY, hash TEXT NOT NULL, updated_ts INTEGER NOT NULL)"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS rollup_meta ("
-        "key TEXT PRIMARY KEY, value TEXT NOT NULL)"
-    )
+    _db.migrate_history_db(db)
 
 
 def set_formula_hash(db, ref, code):
