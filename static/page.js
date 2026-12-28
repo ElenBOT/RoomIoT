@@ -2,6 +2,12 @@
 (function (G) {
   "use strict";
 
+  function roomFetch(url, opts) {
+    const D = (typeof G !== "undefined" && G && G.RoomIoTDom) || (typeof globalThis !== "undefined" && globalThis.RoomIoTDom);
+    if (D && typeof D.authFetch === "function") return D.authFetch(url, opts);
+    return fetch(url, opts);
+  }
+
   const $ = (id) => document.getElementById(id);
   const qs = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams("");
   const PAGE_ID = qs.get("id") || "temp-humidity";
@@ -1993,7 +1999,7 @@
       const q = new URLSearchParams();
       if (state.from) q.set("from", String(state.from));
       if (state.to) q.set("to", String(state.to));
-      const r = await fetch("/hub/pages/" + encodeURIComponent(PAGE_ID) + "/detect/" + encodeURIComponent(did) + "?" + q.toString(), { method: "POST" });
+      const r = await roomFetch("/hub/pages/" + encodeURIComponent(PAGE_ID) + "/detect/" + encodeURIComponent(did) + "?" + q.toString(), { method: "POST" });
       const j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error || "Detector failed");
       state.detectorResults[did] = j;

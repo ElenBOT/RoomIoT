@@ -78,6 +78,16 @@ try{const t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.do
     </aside>
     <div class="pe-detail sd-ed" id="sdEd"><p class="hm-hint">Loading sensors…</p></div>
   </div>
+
+  <section class="sd-alerts" id="sdAlerts" aria-labelledby="sdAlertsH">
+    <div class="sd-alerts-head">
+      <h2 id="sdAlertsH">Alerts</h2>
+      <button type="button" class="sm" id="alAddBtn">+ Rule</button>
+    </div>
+    <div class="sd-alerts-list" id="alList" role="list"></div>
+    <h3 class="sd-alerts-sub">Recent events</h3>
+    <div class="sd-alerts-events" id="alEvents"></div>
+  </section>
 </main>
 
 <!-- t116u: derived reading Python modal (same look as the Page Editor expression modal) -->
@@ -122,6 +132,55 @@ try{const t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.do
     <div class="pe-modal-foot">
       <button type="button" class="sm" id="sdConfirmCancel">Cancel</button>
       <button type="button" class="sm pe-confirm-del" id="sdConfirmOk">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- Stage B: alert rule editor -->
+<div id="alModal" class="pe-modal" role="dialog" aria-modal="true" aria-labelledby="alModalTitle" hidden>
+  <div class="pe-modal-box al-modal-box">
+    <div class="pe-modal-head">
+      <h3 id="alModalTitle">Add rule</h3>
+      <button type="button" class="sm pe-modal-x" id="alModalClose" aria-label="Close">×</button>
+    </div>
+    <div class="al-form" id="alForm">
+      <label class="al-f">Name <input type="text" id="alName" maxlength="100" spellcheck="false"></label>
+      <label class="al-f">Metric <select id="alMetric"></select></label>
+      <label class="al-f">Operator
+        <select id="alOp">
+          <option value=">">&gt;</option>
+          <option value=">=">&gt;=</option>
+          <option value="<">&lt;</option>
+          <option value="<=">&lt;=</option>
+          <option value="==">==</option>
+          <option value="!=">!=</option>
+          <option value="offline">offline</option>
+        </select>
+      </label>
+      <label class="al-f" id="alThrWrap">Threshold <input type="number" id="alThreshold" step="any"></label>
+      <label class="al-f">Hysteresis <input type="number" id="alHyst" step="any" min="0" value="0"></label>
+      <label class="al-f">Cooldown (s) <input type="number" id="alCooldown" step="1" min="0" max="604800" value="1800"></label>
+      <label class="al-f al-f-wide">Webhook URL <input type="url" id="alWebhook" placeholder="optional" spellcheck="false"></label>
+      <label class="al-f al-check"><input type="checkbox" id="alEnabled" checked> Enabled</label>
+    </div>
+    <p class="al-form-err" id="alFormErr" role="status" hidden></p>
+    <div class="pe-modal-foot">
+      <div class="sp"></div>
+      <button type="button" class="sm" id="alCancelBtn">Cancel</button>
+      <button type="button" class="sm primary" id="alSaveBtn">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="alConfirmModal" class="pe-modal" role="alertdialog" aria-modal="true" aria-labelledby="alConfirmTitle" aria-describedby="alConfirmMsg" hidden>
+  <div class="pe-modal-box pe-confirm-box">
+    <div class="pe-modal-head">
+      <h3 id="alConfirmTitle">Delete rule</h3>
+    </div>
+    <p class="pe-confirm-msg" id="alConfirmMsg"></p>
+    <div class="pe-modal-foot">
+      <button type="button" class="sm" id="alConfirmCancel">Cancel</button>
+      <button type="button" class="sm pe-confirm-del" id="alConfirmOk">Delete</button>
     </div>
   </div>
 </div>

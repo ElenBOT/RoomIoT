@@ -3,6 +3,12 @@
    Save changes stores the display name and enabled flag in data/controller_prefs.json. */
 (function (G) {
   "use strict";
+
+  function roomFetch(url, opts) {
+    const D = (typeof G !== "undefined" && G && G.RoomIoTDom) || (typeof globalThis !== "undefined" && globalThis.RoomIoTDom);
+    if (D && typeof D.authFetch === "function") return D.authFetch(url, opts);
+    return fetch(url, opts);
+  }
   const doc = () => document;
   const $ = (s) => document.querySelector(s);
   const _D = (typeof window !== "undefined" && window.RoomIoTDom) || {};
@@ -53,7 +59,7 @@
     LIST = ids.map((id) => m.get(id)).filter(Boolean);
     renderList();
     try {
-      const r = await fetch("/hub/controllers", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order: LIST.map((c) => c.id) }) });
+      const r = await roomFetch("/hub/controllers", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order: LIST.map((c) => c.id) }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
       if (Array.isArray(j.controllers)) LIST = j.controllers;

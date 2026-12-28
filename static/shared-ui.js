@@ -1,6 +1,12 @@
 /* t33u shared helpers: BoM apparent temperature + title-chip sample time. */
 (function(global){
 "use strict";
+
+function roomFetch(url, opts){
+  const D=(typeof window!=="undefined"&&window.RoomIoTDom)||(typeof globalThis!=="undefined"&&globalThis.RoomIoTDom);
+  if(D&&typeof D.authFetch==="function") return D.authFetch(url, opts);
+  return fetch(url, opts);
+}
 try{
   const _q=new URLSearchParams(location.search);
   const th=_q.get("theme");
@@ -380,7 +386,7 @@ if(typeof document!=="undefined" && !window.__ixClose){
         try {
           const payload = { kind: opts.kind, target_id: opts.targetId, keys: opts.keys || [], only_new: !!onlyNew };
           if (!onlyNew && opts.onStatus) opts.onStatus("Recomputing… 0%", "info");
-          const r = await fetch("/hub/recompute", {
+          const r = await roomFetch("/hub/recompute", {
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
           });
           const j = await r.json().catch(() => ({}));

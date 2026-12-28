@@ -6,6 +6,12 @@
    deterministic demo functions as their pages (RoomIoT.demo). All user text goes in via
    textContent. */
 (function(){
+
+function roomFetch(url, opts){
+  const D=(typeof window!=="undefined"&&window.RoomIoTDom)||(typeof globalThis!=="undefined"&&globalThis.RoomIoTDom);
+  if(D&&typeof D.authFetch==="function") return D.authFetch(url, opts);
+  return fetch(url, opts);
+}
 "use strict";
 const T={
   en:{navHome:"Home", hmSensors:"Sensors", hmControllers:"Controls", hmNav:"Top bar", hmSystem:"System & network",
@@ -216,7 +222,7 @@ function reorderByIds(list, ids){ const m=new Map(list.map(x=>[x.id,x])); return
 async function saveDriverOrder(focusSid){
   if(!DRIVERS) return;
   try{
-    const r = await fetch("/hub/drivers/order", {
+    const r = await roomFetch("/hub/drivers/order", {
       method:"PUT", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({order: DRIVERS.map(d=>d.id)})
     });
@@ -245,7 +251,7 @@ function driverGrip(drv){
 async function toggleDriverEnabled(drv){
   const next = !drv.enabled;
   try{
-    const r = await fetch("/hub/drivers/"+encodeURIComponent(drv.id)+"/prefs", {
+    const r = await roomFetch("/hub/drivers/"+encodeURIComponent(drv.id)+"/prefs", {
       method:"PUT", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({enabled: next})
     });
@@ -343,7 +349,7 @@ async function loadControllers(){
 }
 async function saveControllers(body, focusId, errText){
   try{
-    const r=await fetch("/hub/controllers",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const r=await roomFetch("/hub/controllers",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));
     if(!r.ok || j.ok===false) throw new Error(j.error||("HTTP "+r.status));
     if(Array.isArray(j.controllers)) CTLS=j.controllers;

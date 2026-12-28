@@ -151,7 +151,7 @@ Key design choices:
 
 | File | Lines | Responsibility |
 |---|---:|---|
-| `dom.js` | 153 | Shared helpers exposed as `window.RoomIoTDom`: `el`, `fmtVal`, `ago`, `apiJson`, `toast` |
+| `dom.js` | shared | Shared helpers exposed as `window.RoomIoTDom`: `el`, `fmtVal`, `ago`, `apiJson`, `toast`, `getToken`, `setToken`, `authFetch` |
 | `live-events.js` | 173 | `window.RoomIoTLive`: one shared `EventSource` on `/hub/events`, debounce, reconnect backoff, polling fallback, pauses while the tab is hidden |
 | `common.js` / `common.css` | 1607 / 471 | Shared page chrome and widgets |
 | `nav.js` / `nav.css` | 351 / 82 | Top navigation behaviour (the nav markup itself is rendered by the server) |
@@ -502,7 +502,7 @@ REST API:
 | DELETE | `/hub/alerts/<id>` | Delete a rule |
 | POST | `/hub/alerts/<id>/test` | Send a `[TEST]` webhook (dry run if no URL) |
 
-There is currently no web UI for alert rules; they are managed through this API.
+Alert rules can also be managed from the compact Alerts panel on the Sensors page (add, edit, enable, test, delete, and recent events).
 
 ### 7.2 Security model
 
@@ -512,8 +512,7 @@ There is currently no web UI for alert rules; they are managed through this API.
   every `POST`, `PUT`, `DELETE` and `PATCH` must send either
   `Authorization: Bearer <token>` or `X-RoomIoT-Token: <token>`; otherwise the server answers
   `401` with `WWW-Authenticate: Bearer`. `GET`/`HEAD` are not guarded. The comparison uses
-  `hmac.compare_digest`. The web UI does not send this token, so enabling it blocks saves from the
-  browser unless a reverse proxy or client adds the header.
+  `hmac.compare_digest`. The browser UI sends the token through `RoomIoTDom.authFetch`: write methods (`POST`, `PUT`, `DELETE`, `PATCH`) attach `X-RoomIoT-Token` when `sessionStorage` holds `roomiot_token`. If a write returns `401`, a compact prompt asks for the token, stores it in `sessionStorage` for that tab, and retries the request once. A second `401` clears the stored token and shows an error toast. `RoomIoTDom.apiJson` uses the same path. A reverse proxy can instead inject `Authorization: Bearer <token>` or `X-RoomIoT-Token: <token>` on mutating requests, so browsers never see the token.
 - **Delete protection for stored data:** `/api/*` paths containing `delete`, `clear`, `reset`,
   `remove` or `wipe` return 403 on GET; non-GET methods on `/api/*` return 405.
 - MQTT authentication is optional and configured on the broker plus `ROOMIOT_MQTT_USER` /

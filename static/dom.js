@@ -100,7 +100,7 @@
         payload = JSON.stringify(body);
       }
     }
-    const r = await fetch(url, {
+    const r = await authFetch(url, {
       method,
       cache,
       headers: Object.keys(hdrs).length ? hdrs : undefined,
@@ -147,7 +147,156 @@
     return item;
   }
 
-  const api = { el, fmtVal, ago, apiJson, toast };
+
+  const TOKEN_KEY = "roomiot_token";
+  const WRITE_METHODS = { POST: 1, PUT: 1, DELETE: 1, PATCH: 1 };
+
+  function sessionStore() {
+    try {
+      if (typeof sessionStorage !== "undefined") return sessionStorage;
+    } catch (e) {}
+    try {
+      if (G && G.sessionStorage) return G.sessionStorage;
+    } catch (e) {}
+    return null;
+  }
+
+  function getToken() {
+    const s = sessionStore();
+    if (!s) return "";
+    try { return s.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+  }
+
+  function setToken(t) {
+    const s = sessionStore();
+    if (!s) return;
+    try {
+      if (t == null || String(t) === "") s.removeItem(TOKEN_KEY);
+      else s.setItem(TOKEN_KEY, String(t));
+    } catch (e) {}
+  }
+
+  function methodOf(opts) {
+    return String((opts && opts.method) || "GET").toUpperCase();
+  }
+
+  function headerHas(headers, name) {
+    if (!headers) return false;
+    const want = name.toLowerCase();
+    if (typeof Headers !== "undefined" && headers instanceof Headers) return headers.has(name);
+    if (Array.isArray(headers)) return headers.some((pair) => String(pair[0]).toLowerCase() === want);
+    return Object.keys(headers).some((k) => k.toLowerCase() === want);
+  }
+
+  function withTokenHeader(opts, token) {
+    const o = Object.assign({}, opts || {});
+    if (!token) return o;
+    const src = o.headers;
+    if (headerHas(src, "X-RoomIoT-Token") || headerHas(src, "Authorization")) return o;
+    if (typeof Headers !== "undefined" && src instanceof Headers) {
+      const h = new Headers(src);
+      h.set("X-RoomIoT-Token", token);
+      o.headers = h;
+    } else if (Array.isArray(src)) {
+      o.headers = src.concat([["X-RoomIoT-Token", token]]);
+    } else {
+      o.headers = Object.assign({}, src || {}, { "X-RoomIoT-Token": token });
+    }
+    return o;
+  }
+
+  let tokenPrompt = null;
+
+  function promptWriteToken() {
+    if (typeof document === "undefined" || !document.body) return Promise.resolve(null);
+    if (tokenPrompt) return tokenPrompt;
+    tokenPrompt = new Promise((resolve) => {
+      const prev = document.activeElement;
+      const back = el("div", { class: "ri-token-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "riTokenTitle" });
+      const box = el("div", "ri-token-box");
+      const head = el("div", "ri-token-head");
+      const title = el("h3", null, "Write token");
+      title.id = "riTokenTitle";
+      head.appendChild(title);
+      const label = el("label", "ri-token-label", "Token");
+      const input = el("input", { type: "password", id: "riTokenInput", autocomplete: "off", spellcheck: "false" });
+      label.appendChild(input);
+      const err = el("p", "ri-token-err");
+      err.hidden = true;
+      const foot = el("div", "ri-token-foot");
+      const cancel = el("button", { type: "button", class: "sm" }, "Cancel");
+      const save = el("button", { type: "button", class: "sm primary" }, "Save & Retry");
+      foot.appendChild(cancel);
+      foot.appendChild(save);
+      box.appendChild(head);
+      box.appendChild(label);
+      box.appendChild(err);
+      box.appendChild(foot);
+      back.appendChild(box);
+      document.body.appendChild(back);
+
+      function finish(value) {
+        document.removeEventListener("keydown", onKey, true);
+        if (back.parentNode) back.parentNode.removeChild(back);
+        tokenPrompt = null;
+        if (prev && typeof prev.focus === "function") {
+          try { prev.focus(); } catch (e) {}
+        }
+        resolve(value);
+      }
+      function submit() {
+        const v = input.value;
+        if (!v) {
+          err.hidden = false;
+          err.textContent = "Enter the write token.";
+          input.focus();
+          return;
+        }
+        finish(v);
+      }
+      function onKey(e) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          finish(null);
+        } else if (e.key === "Enter" && back.contains(e.target)) {
+          e.preventDefault();
+          e.stopPropagation();
+          submit();
+        }
+      }
+      cancel.addEventListener("click", () => finish(null));
+      save.addEventListener("click", submit);
+      back.addEventListener("click", (e) => { if (e.target === back) finish(null); });
+      document.addEventListener("keydown", onKey, true);
+      setTimeout(() => { try { input.focus(); } catch (e) {} }, 0);
+    });
+    return tokenPrompt;
+  }
+
+  /**
+   * fetch() wrapper for optional ROOMIOT_TOKEN write protection.
+   * Write methods attach X-RoomIoT-Token from sessionStorage when a token is stored.
+   * A 401 on a write opens a token prompt, stores the entered token, and retries once.
+   */
+  async function authFetch(url, opts) {
+    const base = opts ? Object.assign({}, opts) : {};
+    const write = !!WRITE_METHODS[methodOf(base)];
+    const firstOpts = write ? withTokenHeader(base, getToken()) : base;
+    const r = await fetch(url, firstOpts);
+    if (!write || r.status !== 401) return r;
+    const entered = await promptWriteToken();
+    if (entered == null) return r;
+    setToken(entered);
+    const retry = await fetch(url, withTokenHeader(base, entered));
+    if (retry.status === 401) {
+      setToken("");
+      toast("Write token rejected.", "err");
+    }
+    return retry;
+  }
+
+  const api = { el, fmtVal, ago, apiJson, toast, getToken, setToken, authFetch };
   G.RoomIoTDom = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

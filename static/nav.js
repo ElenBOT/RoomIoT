@@ -7,6 +7,12 @@
    - Renders synchronously from a cached copy (no flicker), then refreshes from the server.
    No eval, no innerHTML with registry text (names are user text). */
 (function(g){
+
+function roomFetch(url, opts){
+  const D=(typeof window!=="undefined"&&window.RoomIoTDom)||(typeof globalThis!=="undefined"&&globalThis.RoomIoTDom);
+  if(D&&typeof D.authFetch==="function") return D.authFetch(url, opts);
+  return fetch(url, opts);
+}
 "use strict";
 const TYPE_LABEL={
   home:{en:"Home"},
@@ -114,7 +120,7 @@ async function load(){
   }catch(e){ return null; }
 }
 async function save(reg){
-  const r=await fetch("/hub/devices",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(reg)});
+  const r=await roomFetch("/hub/devices",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(reg)});
   const j=await r.json().catch(()=>({ok:false,error:"HTTP "+r.status}));
   if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
   setReg(j.registry,"force"); return j.registry;

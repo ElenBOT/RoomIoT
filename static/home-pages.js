@@ -3,6 +3,12 @@
 (function (G) {
   "use strict";
 
+  function roomFetch(url, opts) {
+    const D = (typeof G !== "undefined" && G && G.RoomIoTDom) || (typeof globalThis !== "undefined" && globalThis.RoomIoTDom);
+    if (D && typeof D.authFetch === "function") return D.authFetch(url, opts);
+    return fetch(url, opts);
+  }
+
   const $ = (id) => document.getElementById(id);
   let PAGES = null;
   let SENSOR_STATUS = null;
@@ -83,7 +89,7 @@
     if (!PAGES) return;
     const body = { pages: PAGES.map((p, i) => ({ id: p.id, visible: !(p.nav && p.nav.visible === false), order: i + 1 })) };
     try {
-      const r = await fetch("/hub/pages/nav", {
+      const r = await roomFetch("/hub/pages/nav", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

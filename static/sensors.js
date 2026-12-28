@@ -62,8 +62,10 @@ async function load(force){
   const w=$("#sdWarn"); w.hidden=!(j.warnings&&j.warnings.length); w.textContent=(j.warnings||[]).join(" · ");
   $("#sdSum").textContent=j.drivers.length+" sensors · sensord "+(j.sensord&&j.sensord.running?"running (pid "+j.sensord.pid+")":"not running");
   renderList();
+  if($("#alModal") && !$("#alModal").hidden) syncThresholdField();
   if(force||!$("#sdPanel")||$("#sdPanel").dataset.id!==SEL){ if(force){ const d=cur(); if(d) resetDraft(d); } renderPanel(); } else refreshLive();
   doc().body.dataset.sdReady="1";
+  if($("#sdAlerts")) loadAlerts();
 }
 /* t207u: sidebar order via the 6-dot drag handle, persisted with PUT /hub/drivers/order (same as Home) */
 async function saveSidebarOrder(ids, focusId){
@@ -72,7 +74,7 @@ async function saveSidebarOrder(ids, focusId){
   DATA.drivers=ids.map(id=>m.get(id)).filter(Boolean);
   renderList();
   try{
-    const r=await fetch("/hub/drivers/order",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({order:DATA.drivers.map(d=>d.id)})});
+    const r=await writeFetch("/hub/drivers/order",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({order:DATA.drivers.map(d=>d.id)})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok || j.ok===false) throw new Error(j.error||("HTTP "+r.status));
     if(Array.isArray(j.drivers)) DATA.drivers=j.drivers;
@@ -1274,13 +1276,20 @@ function wireT116u(){
     if((e.metaKey||e.ctrlKey)&&!e.altKey&&(e.key==="s"||e.key==="S")){
       e.preventDefault();
       const sb=$("#sdSaveBtn"), hb=$("#sdHwSave");
+      const amOpen=$("#alModal");
+      if(amOpen && !amOpen.hidden){ saveAlertRule(); return; }
       if(sb&&!sb.disabled) saveChanges();
       else if(hb&&!hb.disabled) saveChanges();
       return;
     }
     if(e.key==="Escape"){
       const am=$("#sdAddModal");
-      if(LEAVE_RES) closeLeave(false);
+      const al=$("#alModal");
+      const ac=$("#alConfirmModal");
+      if(AL_CONFIRM) closeAlertConfirm(false);
+      else if(ac && !ac.hidden) closeAlertConfirm(false);
+      else if(al && !al.hidden) closeAlertModal();
+      else if(LEAVE_RES) closeLeave(false);
       else if(CONFIRM_RES) closeConfirm(false);
       else if(MODAL) closeDerModal();
       else if(am&&!am.hidden) closeAdd();
@@ -1430,9 +1439,296 @@ function installAddButton(){
   const b=el("button","sm sd-add-btn","+ Add sensor"); b.type="button"; b.id="sdAddBtn"; b.title="Add a sensor from the driver pool";
   b.onclick=openAdd; head.appendChild(b);
 }
+
+/* ---------------- Stage B: compact Alerts panel ---------------- */
+let ALERTS={rules:[], history:[]};
+let AL_EDIT=null;      /* rule id being edited, or null for a new rule */
+let AL_CONFIRM=null;
+let AL_BUSY=false;
+const AL_OPS=[">",">=","<","<=","==","!=","offline"];
+
+function writeFetch(url, opts){
+  const D=G.RoomIoTDom;
+  if(D && typeof D.authFetch==="function") return D.authFetch(url, opts);
+  return fetch(url, opts);
+}
+function toastMsg(msg, kind){ if(G.RoomIoTDom && G.RoomIoTDom.toast) G.RoomIoTDom.toast(msg, kind); }
+
+async function alertReq(url, method, body){
+  const opts={method:method||"GET", cache:"no-store"};
+  if(body!==undefined){ opts.headers={"Content-Type":"application/json"}; opts.body=JSON.stringify(body); }
+  const r=await writeFetch(url, opts);
+  let j=null;
+  try{ j=await r.json(); }catch(e){ j={ok:false, error:"HTTP "+r.status}; }
+  if(!r.ok && j && !j.error) j.error="HTTP "+r.status;
+  if(!r.ok && j) j.ok=false;
+  j=j||{ok:false, error:"HTTP "+r.status};
+  j._status=r.status;
+  return j;
+}
+
+function condSummary(rule){
+  const ref=rule.metric_ref||"";
+  if(rule.op==="offline") return ref.split(".",1)[0]+" offline";
+  const thr=rule.threshold==null?"":String(rule.threshold);
+  return ref+" "+rule.op+" "+thr;
+}
+
+function metricChoices(){
+  const out=[];
+  const seen=new Set();
+  const drivers=(DATA && Array.isArray(DATA.drivers))?DATA.drivers:[];
+  for(const d of drivers){
+    if(!d || !d.id) continue;
+    if(!seen.has(d.id)){ seen.add(d.id); out.push({value:d.id, label:d.id+" (sensor)"}); }
+    const keys=[];
+    for(const r of d.readings||[]) if(r && r.key && r.key!=="validity") keys.push(r.key);
+    for(const r of d.derived||[]) if(r && r.key) keys.push(r.key);
+    for(const k of keys){
+      const ref=d.id+"."+k;
+      if(seen.has(ref)) continue;
+      seen.add(ref);
+      out.push({value:ref, label:ref});
+    }
+  }
+  return out;
+}
+
+function fillMetricSelect(selected, offline){
+  const sel=$("#alMetric"); if(!sel) return;
+  const choices=metricChoices();
+  if(offline && selected) selected=String(selected).split(".",1)[0];
+  if(selected && !choices.some(c=>c.value===selected)){
+    choices.push({value:selected, label:selected});
+  }
+  sel.textContent="";
+  if(!choices.length){
+    const o=el("option",null,"No sensors loaded"); o.value=""; sel.appendChild(o);
+  }
+  for(const c of choices){
+    if(offline && c.value.indexOf(".")>=0) continue;
+    const o=el("option",null,c.label); o.value=c.value; sel.appendChild(o);
+  }
+  if(selected) sel.value=selected;
+  if(!sel.value && sel.options.length) sel.selectedIndex=0;
+}
+
+function syncThresholdField(){
+  const op=$("#alOp"); const wrap=$("#alThrWrap"); const inp=$("#alThreshold");
+  const off=op && op.value==="offline";
+  if(wrap) wrap.hidden=!!off;
+  if(inp) inp.disabled=!!off;
+  const sel=$("#alMetric");
+  const cur=sel?sel.value:"";
+  fillMetricSelect(cur, off);
+}
+
+function renderAlerts(){
+  const list=$("#alList"); const ev=$("#alEvents");
+  if(!list || !ev) return;
+  list.textContent="";
+  const rules=ALERTS.rules||[];
+  if(!rules.length){
+    const empty=el("p","sd-alerts-empty","No alert rules.");
+    list.appendChild(empty);
+  }
+  for(const rule of rules){
+    const row=el("div","al-row"+(rule.enabled?"":" al-off"));
+    row.setAttribute("role","listitem");
+    row.dataset.id=rule.id;
+    const main=el("div","al-main");
+    main.appendChild(el("span","al-name",rule.name||rule.id));
+    main.appendChild(el("span","al-cond",condSummary(rule)));
+    row.appendChild(main);
+    const acts=el("div","al-acts");
+    const lab=el("label","al-en");
+    const cb=el("input"); cb.type="checkbox"; cb.checked=!!rule.enabled;
+    cb.setAttribute("aria-label","Enabled: "+(rule.name||rule.id));
+    cb.addEventListener("change",()=>toggleAlert(rule, cb));
+    lab.appendChild(cb);
+    lab.appendChild(el("span",null,rule.enabled?"On":"Off"));
+    acts.appendChild(lab);
+    const test=el("button","sm","Test"); test.type="button"; test.onclick=()=>testAlert(rule);
+    const edit=el("button","sm","Edit"); edit.type="button"; edit.onclick=()=>openAlertModal(rule);
+    const del=el("button","sm al-del","Delete"); del.type="button"; del.onclick=()=>deleteAlert(rule);
+    acts.appendChild(test); acts.appendChild(edit); acts.appendChild(del);
+    row.appendChild(acts);
+    list.appendChild(row);
+  }
+  ev.textContent="";
+  const hist=(ALERTS.history||[]).slice().reverse();
+  if(!hist.length){
+    ev.appendChild(el("p","sd-alerts-empty","No alert events yet."));
+    return;
+  }
+  for(const h of hist.slice(0,12)){
+    const row=el("div","al-ev");
+    const when=h.ts?ago(h.ts):"";
+    row.appendChild(el("span","al-ev-msg",h.message||h.name||h.rule_id||"Alert"));
+    if(when) row.appendChild(el("span","al-ev-when",when));
+    ev.appendChild(row);
+  }
+}
+
+async function loadAlerts(){
+  if(!$("#alList")) return;
+  try{
+    const j=await alertReq("/hub/alerts","GET");
+    if(!j || j.ok===false){ return; }
+    ALERTS={rules:Array.isArray(j.rules)?j.rules:[], history:Array.isArray(j.history)?j.history:[]};
+    renderAlerts();
+  }catch(e){}
+}
+
+async function toggleAlert(rule, cb){
+  const next=!!cb.checked;
+  try{
+    const j=await alertReq("/hub/alerts/"+encodeURIComponent(rule.id),"PUT",{enabled:next});
+    if(!j || j.ok===false) throw new Error((j&&j.error)||"update failed");
+    toastMsg((next?"Enabled ":"Disabled ")+(rule.name||rule.id),"ok");
+    await loadAlerts();
+  }catch(e){
+    cb.checked=!next;
+    toastMsg("Could not update rule: "+e.message,"err");
+  }
+}
+
+async function testAlert(rule){
+  try{
+    const j=await alertReq("/hub/alerts/"+encodeURIComponent(rule.id)+"/test","POST",{});
+    if(!j || j.ok===false) throw new Error((j&&j.error)||"test failed");
+    if(j.dry_run) toastMsg("Test OK (dry run, no webhook).","ok");
+    else if(j.delivered) toastMsg("Test webhook delivered.","ok");
+    else toastMsg("Test webhook failed"+(j.error?": "+j.error:j.status?" (HTTP "+j.status+")":"."),"err");
+  }catch(e){
+    toastMsg("Test failed: "+e.message,"err");
+  }
+}
+
+function setAlertErr(msg){
+  const e=$("#alFormErr"); if(!e) return;
+  e.hidden=!msg; e.textContent=msg||"";
+}
+
+function openAlertModal(rule){
+  const m=$("#alModal"); if(!m) return;
+  AL_EDIT=rule?rule.id:null;
+  $("#alModalTitle").textContent=rule?"Edit rule":"Add rule";
+  $("#alName").value=rule?(rule.name||""):"";
+  $("#alOp").value=rule && AL_OPS.indexOf(rule.op)>=0?rule.op:">";
+  $("#alThreshold").value=rule && rule.threshold!=null?String(rule.threshold):"";
+  $("#alHyst").value=rule && rule.hysteresis!=null?String(rule.hysteresis):"0";
+  $("#alCooldown").value=rule && rule.cooldown_s!=null?String(rule.cooldown_s):"1800";
+  $("#alWebhook").value=rule?(rule.webhook_url||""):"";
+  $("#alEnabled").checked=rule?!!rule.enabled:true;
+  const off=$("#alOp").value==="offline";
+  fillMetricSelect(rule?rule.metric_ref:"", off);
+  syncThresholdField();
+  setAlertErr("");
+  m.hidden=false;
+  $("#alName").focus();
+}
+
+function closeAlertModal(){
+  const m=$("#alModal"); if(m) m.hidden=true;
+  AL_EDIT=null;
+}
+
+function readAlertForm(){
+  const name=($("#alName").value||"").trim();
+  const op=$("#alOp").value;
+  let metric=($("#alMetric").value||"").trim();
+  if(!name) return {error:"Name is required."};
+  if(!metric) return {error:"Metric is required."};
+  if(AL_OPS.indexOf(op)<0) return {error:"Operator is invalid."};
+  if(op==="offline") metric=metric.split(".",1)[0];
+  const body={name:name, metric_ref:metric, op:op, enabled:!!$("#alEnabled").checked};
+  if(op!=="offline"){
+    const thr=Number($("#alThreshold").value);
+    if($("#alThreshold").value==="" || !Number.isFinite(thr)) return {error:"Threshold must be a number."};
+    body.threshold=thr;
+  } else body.threshold=null;
+  const hy=$("#alHyst").value===""?0:Number($("#alHyst").value);
+  if(!Number.isFinite(hy) || hy<0) return {error:"Hysteresis must be 0 or more."};
+  body.hysteresis=hy;
+  const cd=$("#alCooldown").value===""?1800:Number($("#alCooldown").value);
+  if(!Number.isFinite(cd) || cd<0 || Math.floor(cd)!==cd) return {error:"Cooldown must be an integer of 0 or more."};
+  body.cooldown_s=cd;
+  const wh=($("#alWebhook").value||"").trim();
+  if(wh && !(wh.indexOf("http://")===0 || wh.indexOf("https://")===0)) return {error:"Webhook URL must start with http:// or https://."};
+  body.webhook_url=wh;
+  return {body:body};
+}
+
+async function saveAlertRule(){
+  if(AL_BUSY) return;
+  const parsed=readAlertForm();
+  if(parsed.error){ setAlertErr(parsed.error); return; }
+  AL_BUSY=true;
+  try{
+    const editing=AL_EDIT;
+    const j=editing
+      ? await alertReq("/hub/alerts/"+encodeURIComponent(editing),"PUT",parsed.body)
+      : await alertReq("/hub/alerts","POST",parsed.body);
+    if(!j || j.ok===false) throw new Error((j&&j.error)||"save failed");
+    closeAlertModal();
+    toastMsg(editing?"Rule saved.":"Rule added.","ok");
+    await loadAlerts();
+  }catch(e){
+    setAlertErr(e.message||"Save failed.");
+    toastMsg("Could not save rule: "+e.message,"err");
+  }finally{ AL_BUSY=false; }
+}
+
+function closeAlertConfirm(v){
+  const m=$("#alConfirmModal"); if(m) m.hidden=true;
+  const r=AL_CONFIRM; AL_CONFIRM=null; if(r) r(v);
+}
+
+function confirmAlertDelete(name){
+  const m=$("#alConfirmModal");
+  if(!m) return Promise.resolve(G.confirm("Delete alert rule "+name+"?"));
+  const msg=$("#alConfirmMsg");
+  msg.textContent="";
+  msg.appendChild(doc().createTextNode("Delete alert rule "));
+  msg.appendChild(el("code",null,name));
+  msg.appendChild(doc().createTextNode("?"));
+  m.hidden=false;
+  $("#alConfirmCancel").focus();
+  return new Promise(res=>{ AL_CONFIRM=res; });
+}
+
+async function deleteAlert(rule){
+  if(!(await confirmAlertDelete(rule.name||rule.id))) return;
+  try{
+    const j=await alertReq("/hub/alerts/"+encodeURIComponent(rule.id),"DELETE");
+    if(!j || j.ok===false) throw new Error((j&&j.error)||"delete failed");
+    toastMsg("Rule deleted.","ok");
+    await loadAlerts();
+  }catch(e){
+    toastMsg("Could not delete rule: "+e.message,"err");
+  }
+}
+
+function wireAlerts(){
+  if(!$("#sdAlerts")) return;
+  const on=(id,ev,fn)=>{ const e=$("#"+id); if(e) e.addEventListener(ev,fn); };
+  on("alAddBtn","click",()=>openAlertModal(null));
+  on("alModalClose","click",closeAlertModal);
+  on("alCancelBtn","click",closeAlertModal);
+  on("alSaveBtn","click",()=>saveAlertRule());
+  on("alModal","click",e=>{ if(e.target===$("#alModal")) closeAlertModal(); });
+  on("alOp","change",syncThresholdField);
+  on("alConfirmCancel","click",()=>closeAlertConfirm(false));
+  on("alConfirmOk","click",()=>closeAlertConfirm(true));
+  on("alConfirmModal","click",e=>{ if(e.target===$("#alConfirmModal")) closeAlertConfirm(false); });
+  loadAlerts();
+}
+
 function boot(){
   wireT116u();
   installAddButton();
+  wireAlerts();
   load();
   if(G.RoomIoTLive){ G.RoomIoTLive.subscribe(()=>{ if(!doc().hidden) load(); },{debounceMs:600,fallbackMs:30000}); } else { TIMER=setInterval(()=>{ if(!doc().hidden) load(); },15000); }
 }

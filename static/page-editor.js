@@ -2,6 +2,12 @@
 (function (G) {
   "use strict";
 
+  function roomFetch(url, opts) {
+    const D = (typeof G !== "undefined" && G && G.RoomIoTDom) || (typeof globalThis !== "undefined" && globalThis.RoomIoTDom);
+    if (D && typeof D.authFetch === "function") return D.authFetch(url, opts);
+    return fetch(url, opts);
+  }
+
   const $ = (id) => document.getElementById(id);
   const qs = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams("");
   const IS_NEW = qs.get("new") === "1";   // t116u: no id → first page (Manage pages)
@@ -590,7 +596,7 @@
         }
         inp.disabled = true;
         try {
-          const r = await fetch("/hub/drivers/" + encodeURIComponent(s.id) + "/prefs", { method: "PUT", headers: { "Content-Type": "application/json" },
+          const r = await roomFetch("/hub/drivers/" + encodeURIComponent(s.id) + "/prefs", { method: "PUT", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ sampling: { interval_s: n } }) });
           const jj = await r.json().catch(() => ({}));
           if (!r.ok || jj.ok === false) throw new Error(jj.error || ("HTTP " + r.status));
@@ -1126,7 +1132,7 @@
 
   async function validateComputeCode(code) {
     const ckeys = (state.page.metrics || []).filter((m) => m.tier === "computed" && m.key).map((m) => m.key);
-    const r = await fetch("/hub/pages/validate-compute", {
+    const r = await roomFetch("/hub/pages/validate-compute", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code: code, computed_keys: ckeys, page_id: (state.page && state.page.id) || "" }),
@@ -1436,7 +1442,7 @@
       cb.title = "Enable on this dashboard";
       cb.addEventListener("change", async () => {
         try {
-          const r = await fetch("/hub/pages/" + encodeURIComponent(pageId()) + "/detectors/" + encodeURIComponent(d.id), {
+          const r = await roomFetch("/hub/pages/" + encodeURIComponent(pageId()) + "/detectors/" + encodeURIComponent(d.id), {
             method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: cb.checked }),
           });
           const j = await r.json();
@@ -1468,7 +1474,7 @@
         del.textContent = "Delete";
         del.addEventListener("click", async () => {
           if (!(await confirmDelete("detector", d.id))) return;
-          const r = await fetch("/hub/pages/" + encodeURIComponent(pageId()) + "/detectors/" + encodeURIComponent(d.id), { method: "DELETE" });
+          const r = await roomFetch("/hub/pages/" + encodeURIComponent(pageId()) + "/detectors/" + encodeURIComponent(d.id), { method: "DELETE" });
           if (r.ok) { detMsg("Deleted " + d.id, "ok"); loadPageDetectors(); }
         });
         acts.appendChild(del);
@@ -1506,7 +1512,7 @@
       detMsg("Testing...", "");
       try {
         const to = Math.floor(Date.now() / 1000);
-        const r = await fetch("/hub/pages/" + encodeURIComponent(pageId()) + "/detectors/preview", {
+        const r = await roomFetch("/hub/pages/" + encodeURIComponent(pageId()) + "/detectors/preview", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code: code, from: to - 86400, to: to }),
         });
@@ -1521,7 +1527,7 @@
       if (!code.trim()) { detMsg("Choose a .py file or paste code first.", "err"); return; }
       detMsg("Uploading...", "");
       try {
-        const r = await fetch("/hub/pages/" + encodeURIComponent(pageId()) + "/detectors", {
+        const r = await roomFetch("/hub/pages/" + encodeURIComponent(pageId()) + "/detectors", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id: did || undefined, filename: fname || undefined, code: code, enable: $("peDetEnable") ? $("peDetEnable").checked : true }),
         });
@@ -1716,7 +1722,7 @@
     const url = state.isNew ? "/hub/pages" : ("/hub/pages/" + encodeURIComponent(targetId));
     const method = state.isNew ? "POST" : "PUT";
     try {
-      const r = await fetch(url, {
+      const r = await roomFetch(url, {
         method: method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(p),
@@ -1767,7 +1773,7 @@
     if (state.isNew || !pageId()) return;
     if (!(await confirmDelete("dashboard", state.page.title || state.page.id || ""))) return;
     try {
-      const r = await fetch("/hub/pages/" + encodeURIComponent(pageId()), { method: "DELETE" });
+      const r = await roomFetch("/hub/pages/" + encodeURIComponent(pageId()), { method: "DELETE" });
       const j = await r.json();
       if (!r.ok || !j.ok) { setStatus("Error: " + (j.error || "Delete failed"), "err"); return; }
       // t116u: stay in Manage pages and select the first remaining page
@@ -2145,7 +2151,7 @@
     renderPageList();
     const body = { pages: PAGE_LIST.map((p, i) => ({ id: p.id, visible: !(p.nav && p.nav.visible === false), order: i + 1 })) };
     try {
-      const r = await fetch("/hub/pages/nav", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const r = await roomFetch("/hub/pages/nav", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
       await refreshPageList();
