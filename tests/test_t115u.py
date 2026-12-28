@@ -115,7 +115,7 @@ class TestT115uStatic(unittest.TestCase):
         self.assertIn('id="peConfirmModal"', html)
         self.assertIn('id="peConfirmCancel"', html)
         self.assertIn('id="peConfirmOk"', html)
-        for kind in ("metric", "chart", "axis", "layout"):
+        for kind in ("metric", "plot", "axis", "layout"):
             self.assertIn('confirmDelete("%s"' % kind, js)
         self.assertGreaterEqual(js.count("pe-del-btn"), 4)
         self.assertNotIn("confirm('Delete detector", js)

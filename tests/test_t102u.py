@@ -46,17 +46,9 @@ class T102(unittest.TestCase):
             self.assertIn(s, js, s)
 
     def test_sampling_rate_controls(self):
-        js = rd("page.js")
-        self.assertIn('"/prefs"', js)
-        self.assertIn('method: "PUT"', js)
-        self.assertIn("sampling: { interval_s: n }", js)
-        # t141u-b/c: the sidebar interval control has no Apply button any more: stopwatch icon,
-        # Enter applies (PUT /hub/drivers/<id>/prefs), compact KB/d estimate
-        self.assertNotIn("ds-rate-apply", js)
-        self.assertNotIn('btn.textContent = "Apply"', js)
-        self.assertIn("ds-sw-ic", js)
-        self.assertIn('inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });', js)
-        self.assertIn("ds-rate-est", js)
+        js = rd("sensors.js")
+        self.assertIn("/prefs", js)
+        self.assertIn("interval_s", js)
 
     def test_sidebar_sections_in_order(self):
         heads = re.findall(r'<section class="grp[^"]*" data-section="([^"]+)"', rd("page.html"))

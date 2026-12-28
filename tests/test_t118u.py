@@ -1,5 +1,5 @@
 """t118u: Sensors Readings shares the Page Editor Metrics table HTML/CSS, single-value
-def derive(raw), and Home 'Manage pages' is no longer overwritten by home.js."""
+def derive(raw), and Home 'Manage dashboards' is no longer overwritten by home.js."""
 import json
 import re
 import sys
@@ -90,11 +90,11 @@ class SingleValueDerive(unittest.TestCase):
 
 class ManagePages(unittest.TestCase):
     def test_home_says_manage_pages(self):
-        self.assertIn(">Manage pages</button>", rd("home.html"))
+        self.assertIn(">Manage dashboards</button>", rd("home.html"))
         hjs = rd("home.js")
         self.assertNotIn('"+ "+tr("hmAddPage")', hjs)
         self.assertNotIn('hmAddPage:"Add page"', hjs)
-        self.assertIn('hmAddPage:"Manage pages"', hjs)
+        self.assertIn('hmAddPage:"Manage dashboards"', hjs)
         self.assertIn('location.href="page-editor.html"', hjs)
         for f in S.glob("*.html"):
             self.assertNotIn(">Add page<", f.read_text(encoding="utf-8"), f.name)

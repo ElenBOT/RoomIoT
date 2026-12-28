@@ -9,8 +9,6 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TMP = tempfile.mkdtemp(prefix="t92u-")
-os.environ["ROOMIOT_PREFS"] = os.path.join(TMP, "sensor_prefs.json")
-os.environ["SENSOR_CTX_DIR"] = os.path.join(TMP, "ctx")          # no live pool: never the board's /run/sensor_ctx
 import os as _os, sys as _sys  # backend modules live in roomiot/
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "roomiot"))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -19,6 +17,21 @@ import sensorpipe as P  # noqa: E402
 
 
 class T(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        D.PREFS = cls._prev_prefs
+        for k, v in cls._prev_env.items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
+
+    @classmethod
+    def setUpClass(cls):
+        cls._prev_env = {k: os.environ.get(k) for k in ('ROOMIOT_PREFS', 'SENSOR_CTX_DIR',)}
+        cls._prev_prefs = D.PREFS
+        os.environ['ROOMIOT_PREFS'] = os.path.join(TMP, 'sensor_prefs.json')
+        D.PREFS = os.environ['ROOMIOT_PREFS']
+        os.environ['SENSOR_CTX_DIR'] = os.path.join(TMP, 'ctx')
+
     def setUp(self):
         for f in ("sensor_prefs.json", "sensor_prefs.json.bak"):
             try:
@@ -76,6 +89,7 @@ class T(unittest.TestCase):
         self.assertEqual({d["key"]: d["type"] for d in e["derived"]}, {"air_quality": "text", "eco2_k": "number"})
         pipe = P.Pipe(lambda: [], history_path=os.path.join(TMP, "history.db"))
         pipe._history(res)
+        pipe.flush()
         with sqlite3.connect(pipe.history_path) as db:
             rows = db.execute("SELECT ref, ts, value FROM readings ORDER BY ref").fetchall()
             trows = db.execute("SELECT ref, ts, text FROM readings_text").fetchall()

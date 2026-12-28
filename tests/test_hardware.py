@@ -14,9 +14,6 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 TMP = tempfile.mkdtemp(prefix="hw-")
-os.environ["ROOMIOT_PREFS"] = os.path.join(TMP, "sensor_prefs.json")
-os.environ["SENSORD_DATA"] = os.path.join(TMP, "sensord")
-os.environ["SENSOR_CTX_DIR"] = os.path.join(TMP, "ctx")
 sys.path.insert(0, str(ROOT / "roomiot"))
 
 import drivers as D
@@ -45,6 +42,22 @@ class Handler:
 
 
 class Hardware(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        D.PREFS = cls._prev_prefs
+        for k, v in cls._prev_env.items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
+
+    @classmethod
+    def setUpClass(cls):
+        cls._prev_env = {k: os.environ.get(k) for k in ('ROOMIOT_PREFS', 'SENSORD_DATA', 'SENSOR_CTX_DIR',)}
+        cls._prev_prefs = D.PREFS
+        os.environ['ROOMIOT_PREFS'] = os.path.join(TMP, 'sensor_prefs.json')
+        D.PREFS = os.environ['ROOMIOT_PREFS']
+        os.environ['SENSORD_DATA'] = os.path.join(TMP, 'sensord')
+        os.environ['SENSOR_CTX_DIR'] = os.path.join(TMP, 'ctx')
+
     def setUp(self):
         for suffix in ("", ".bak"):
             try:

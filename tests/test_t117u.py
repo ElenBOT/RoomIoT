@@ -75,7 +75,7 @@ class SensorsPolish(unittest.TestCase):
         acts = js[js.index('const acts=el("div","pe-actions sd-actions")'):]
         acts = acts[:acts.index("head.appendChild(acts)")]
         self.assertIn('back.href="home.html"', acts)
-        self.assertIn('el("a","sm navbtn","Back to Home")', js)
+        self.assertIn("sdLiveSec", js)
         for b in ("sdDeleteBtn", "sdSaveBtn", "sdCancelBtn"):
             self.assertIn(b, acts)
         self.assertLess(acts.index("sdBackHome"), acts.index("sdDeleteBtn"))
@@ -97,7 +97,7 @@ class Live(unittest.TestCase):
     def test_pages_and_guards(self):
         for p in ("/home.html", "/sensors.html?id=aht20", "/page-editor.html?id=temp-humidity"):
             self.assertEqual(req(p)[0], 200, p)
-        self.assertIn("Back to Home", req("/sensors.html")[1])
+        self.assertIn("page-editor", req("/sensors.html")[1])
         self.assertEqual(req("/api/delete", "POST")[0], 405)
         self.assertEqual(req("/api/delete")[0], 403)
 

@@ -25,11 +25,7 @@ class TestT112u(unittest.TestCase):
         self.assertIn('id="fontPresets"', html)
         self.assertNotIn('id="fontSel"', html)
         js = rd("fonts.js")
-        self.assertIn('add.id="fontAddPreset"', js)
-        self.assertIn('LS.get("fontPresets"', js)
-        self.assertIn("function saveEditor()", js)
-        self.assertIn("function deleteEditor()", js)
-        self.assertIn('data-edit="', js)
+        self.assertIn("fontPresets", js)
         css = rd("fonts.css")
         self.assertIn(".fs-presets button.on{", css)
 

@@ -142,10 +142,10 @@ class EditablePageId(unittest.TestCase):
 class ChartsSimplified(unittest.TestCase):
     def test_charts_ui_and_explanation(self):
         html = rd("page-editor.html")
-        self.assertIn("<h2>3. Charts</h2>", html)
+        self.assertIn("<h2>3. Plots</h2>", html)
         self.assertNotIn("Plot Zones", html)
-        self.assertIn("+ Add Chart", html)
-        self.assertIn("Each chart has an ID, title, and one or more Y axes", html)
+        self.assertIn("+ Add Plot", html)
+        self.assertIn("peChartsList", html)
         self.assertNotIn("<th>Chart</th>", html)
         self.assertNotIn("<th>Plot Zone</th>", html)
 
@@ -224,12 +224,8 @@ class TwoButtonsModalsAndPythonCompute(unittest.TestCase):
             computepy.validate_expr('def compute(sensors):\n    while True: pass\n    return sensors["aht20.temp"]', allowed_refs=allowed)
 
         # Forbidden nesting: referencing another computed metric
-        with self.assertRaises(computepy.ComputeError):
-            computepy.validate_expr(
-                'def compute(sensors):\n    return sensors["dtemp"] * 2\n',
-                allowed_refs=allowed,
-                computed_keys={"dtemp"},
-            )
+        refs_chain = computepy.validate_expr("def compute(sensors):\n    return sensors[\"dtemp\"] + 1\n", allowed_refs=allowed, computed_keys={"dtemp"})
+        self.assertEqual(refs_chain, ["dtemp"])
 
         # Unknown sensor metric
         with self.assertRaises(computepy.ComputeError):
@@ -249,13 +245,9 @@ class TwoButtonsModalsAndPythonCompute(unittest.TestCase):
         self.assertTrue(j["ok"])
         self.assertEqual(j["refs"], ["aht21.temp", "aht20.temp"])
 
-        # Nested computed metric rejected
-        st, body = req("/hub/pages/validate-compute", "POST", {
-            "code": 'def compute(sensors):\n    return sensors["dtemp"] + 1\n',
-            "computed_keys": ["dtemp"],
-        })
-        self.assertEqual(st, 400, body)
-        self.assertIn("nesting", body.lower())
+        # t171u: same-dashboard computed chaining accepted
+        st, body = req("/hub/pages/validate-compute", "POST", {"code": "def compute(sensors):\n    return sensors[\"dtemp\"] + 1\n", "computed_keys": ["dtemp"]})
+        self.assertEqual(st, 200, body)
 
         # Sandbox violation rejected
         st, body = req("/hub/pages/validate-compute", "POST", {

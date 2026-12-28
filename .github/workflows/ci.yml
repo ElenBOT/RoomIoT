@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Syntax check (py_compile)
+        run: python3 -m py_compile roomiot/*.py roomiot/ctl/*.py
+
+      - name: Privacy scan
+        run: |
+          if git grep -nE 'tail33b742|192\.168\.100\.|100\.98\.192\.|100\.69\.169\.|elen98725' -- ':!.github/workflows/ci.yml'; then
+            echo 'Privacy scan failed: private identifier found in tracked files'
+            exit 1
+          fi
+
+      - name: Run isolated unit tests
+        env:
+          CTL_NOSCHED: '1'
+        run: |
+          python3 -m unittest \
+            tests/test_ac_detect.py \
+            tests/test_derivepy.py \
+            tests/test_drivers.py \
+            tests/test_english_only.py \
+            tests/test_hardware.py \
+            tests/test_instances.py \
+            tests/test_ir.py \
+            tests/test_mathexpr.py \
+            tests/test_mqtt.py \
+            tests/test_page_framework.py \
+            tests/test_phase1_infra.py \
+            tests/test_rle_and_export.py \
+            tests/test_rules.py \
+            tests/test_store.py

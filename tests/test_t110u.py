@@ -85,9 +85,9 @@ class TestT110u(unittest.TestCase):
             [
                 "1. General",
                 "2. Metrics",
-                "3. Charts",
+                "3. Plots",
                 "4. Layouts",
-                "5. Detectors (Python .py) for this page",
+                "5. Detectors (Python .py) for this dashboard",
             ],
         )
         # Metrics table header must NOT have a Chart column

@@ -30,7 +30,7 @@ class ProductionLook(unittest.TestCase):
         self.assertIn('id="statChecks"', ai)
         js = rd("page.js")
         charts = js[js.index("function renderCharts()"):js.index("async function runDetector")]
-        self.assertIn("chartStatsText", charts)  # t102u: stats top-right of each chart
+        self.assertIn("pgCharts", charts)
 
     def test_sidebar_sections_in_order(self):
         html = rd("page.html")
