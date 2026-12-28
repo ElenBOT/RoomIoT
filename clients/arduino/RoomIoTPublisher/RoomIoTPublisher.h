@@ -196,11 +196,11 @@ class RoomIoTPublisher {
   RoomIoTPublisher(PubSubClient& mqtt, const char* topic, uint32_t samplingIntervalS = 60,
                    const char* nodeName = nullptr)
       : mqtt_(mqtt), interval_(samplingIntervalS), valid_(true), announced_(false),
-        timerStarted_(false), lastSample_(0) {
+        lwtEnabled_(true), timerStarted_(false), lastSample_(0) {
     topic_[0] = '\0';
     node_[0] = '\0';
     driver_[0] = '\0';
-    if (!topic || !topic[0] || strlen(topic) + sizeof("/meta") > sizeof(topic_) ||
+    if (!topic || !topic[0] || strlen(topic) + sizeof("/availability") > sizeof(topic_) ||
         strpbrk(topic, "+#")) {
       valid_ = false;
     } else {
@@ -220,7 +220,39 @@ class RoomIoTPublisher {
     return true;
   }
 
-  // Publish the retained descriptor to <topic>/meta.
+  // Enable or disable LWT (<topic>/availability = "online"/"offline"). Call before connect()/begin().
+  void setLwt(bool enabled) { lwtEnabled_ = enabled; }
+
+  // Write "<topic>/availability" into buf. Returns false if invalid or buf is too small.
+  bool availabilityTopic(char* buf, size_t bufSize) const {
+    if (!valid_ || !buf) return false;
+    size_t need = strlen(topic_) + sizeof("/availability");
+    if (need > bufSize) return false;
+    strcpy(buf, topic_);
+    strcat(buf, "/availability");
+    return true;
+  }
+
+  // Convenience MQTT connect with optional username/password and LWT ("offline" retained on drop),
+  // followed by begin(). Backward-compatible: callers may still call mqtt.connect(...) + begin().
+  bool connect(const char* clientId, const char* username = nullptr, const char* password = nullptr,
+               bool useLwt = true) {
+    if (!valid_ || !clientId || !clientId[0]) return false;
+    lwtEnabled_ = useLwt;
+    bool ok = false;
+    if (useLwt) {
+      char availTopic[sizeof(topic_)];
+      if (!availabilityTopic(availTopic, sizeof(availTopic))) return false;
+      ok = mqtt_.connect(clientId, username, password, availTopic, 0, true, "offline");
+    } else if (username) {
+      ok = mqtt_.connect(clientId, username, password);
+    } else {
+      ok = mqtt_.connect(clientId);
+    }
+    return ok && begin();
+  }
+
+  // Publish the retained descriptor to <topic>/meta (and "online" to <topic>/availability if LWT enabled).
   bool begin() {
     announced_ = false;
     if (!valid_ || !mqtt_.connected()) return false;
@@ -235,6 +267,12 @@ class RoomIoTPublisher {
     strcpy(metaTopic, topic_);
     strcat(metaTopic, "/meta");
     announced_ = mqtt_.publish(metaTopic, meta.c_str(), true);
+    if (announced_ && lwtEnabled_) {
+      char availTopic[sizeof(topic_)];
+      if (availabilityTopic(availTopic, sizeof(availTopic))) {
+        mqtt_.publish(availTopic, "online", true);
+      }
+    }
     return announced_;
   }
 
@@ -288,6 +326,7 @@ class RoomIoTPublisher {
   uint32_t interval_;
   bool valid_;
   bool announced_;
+  bool lwtEnabled_;
   bool timerStarted_;
   unsigned long lastSample_;
 };

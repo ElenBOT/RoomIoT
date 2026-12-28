@@ -18,6 +18,7 @@ import json
 import os
 import sqlite3
 import db as _db
+import alerts as _alerts
 import events as _events
 import threading
 import time
@@ -295,6 +296,10 @@ class Pipe:
             self.cache.update(res)
         self.runs += 1
         self._history(res)
+        try:
+            _alerts.evaluate(res, docs=docs)
+        except Exception:  # noqa: BLE001 — alerting must never break sensor polling
+            pass
         if time.time() - self.last_snapshot > SNAPSHOT_S:
             self._snapshot(docs)
         return sorted(res)

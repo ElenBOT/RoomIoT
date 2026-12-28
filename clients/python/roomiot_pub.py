@@ -67,10 +67,13 @@ class RoomIoTPublisher:
     """Publisher for one sensor. There is no background thread; the caller controls timing."""
 
     def __init__(self, host, topic, port=1883, sampling_interval_s=None, node=None, client_id=None,
-                 username=None, password=None, keepalive=60, timeout=5.0, *, metadata=None):
+                 username=None, password=None, keepalive=60, timeout=5.0, *, metadata=None,
+                 lwt=True, meta_qos=1):
         if not isinstance(topic, str) or not topic or "+" in topic or "#" in topic:
             raise ValueError("topic must be a non-empty MQTT topic without wildcards")
-        _string(topic + "/meta")
+        _string(topic + "/availability")
+        if meta_qos not in (0, 1):
+            raise ValueError("meta_qos must be 0 or 1")
         if isinstance(keepalive, bool) or not isinstance(keepalive, int) or not 0 <= keepalive <= 65535:
             raise ValueError("keepalive must be an integer from 0 to 65535")
         if password is not None and username is None:
@@ -86,6 +89,9 @@ class RoomIoTPublisher:
         self.keepalive = keepalive
         self.timeout = timeout
         self.metadata = dict(metadata or {})
+        self.lwt = bool(lwt)
+        self.meta_qos = int(meta_qos)
+        self._pid = 0
         self._sock = None
         self._buf = bytearray()
         self._last_tx = 0.0
@@ -120,27 +126,55 @@ class RoomIoTPublisher:
         self._sock.sendall(data)
         self._last_tx = time.monotonic()
 
-    def _publish_raw(self, topic, payload, retain=False):
+    def _next_pid(self):
+        self._pid = (self._pid % 65535) + 1
+        return self._pid
+
+    def _wait_puback(self, pid):
+        ack = bytearray()
+        while len(ack) < 4:
+            chunk = self._sock.recv(4 - len(ack))
+            if not chunk:
+                raise ConnectionError("broker closed the connection while waiting for PUBACK")
+            ack.extend(chunk)
+        if ack[0] != 0x40 or ack[1] != 2 or struct.unpack("!H", ack[2:4])[0] != pid:
+            raise ConnectionError("invalid MQTT PUBACK: %r" % (bytes(ack),))
+
+    def _publish_raw(self, topic, payload, retain=False, qos=0):
+        if qos == 1:
+            pid = self._next_pid()
+            hdr = 0x32 | (1 if retain else 0)
+            self._send(_packet(hdr, _string(topic) + struct.pack("!H", pid) + payload))
+            self._wait_puback(pid)
+            return pid
         self._send(_packet(0x31 if retain else 0x30, _string(topic) + payload))
+        return None
+
+    def _build_connect_packet(self):
+        flags = 0x02  # clean session
+        payload = _string(self.client_id)
+        if self.lwt:
+            flags |= 0x24  # Will Flag (0x04) + Will Retain (0x20), QoS 0
+            payload += _string(self.topic + "/availability") + _bytes(b"offline")
+        if self.username is not None:
+            flags |= 0x80
+            payload += _string(self.username)
+            if self.password is not None:
+                flags |= 0x40
+                pw = self.password.encode("utf-8") if isinstance(self.password, str) else bytes(self.password)
+                payload += _bytes(pw)
+        body = _string("MQTT") + bytes([4, flags]) + struct.pack("!H", self.keepalive) + payload
+        return _packet(0x10, body)
 
     def begin(self):
         """Connect (or reconnect) and publish the retained descriptor. Raises OSError on failure."""
         with self._lock:
             meta = _json(self.descriptor())
-            flags = 0x02  # clean session
-            payload = _string(self.client_id)
-            if self.username is not None:
-                flags |= 0x80
-                payload += _string(self.username)
-                if self.password is not None:
-                    flags |= 0x40
-                    pw = self.password.encode("utf-8") if isinstance(self.password, str) else bytes(self.password)
-                    payload += _bytes(pw)
-            body = _string("MQTT") + bytes([4, flags]) + struct.pack("!H", self.keepalive) + payload
+            pkt = self._build_connect_packet()
             self.close()
             try:
                 self._sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
-                self._send(_packet(0x10, body))
+                self._send(pkt)
                 ack = bytearray()
                 while len(ack) < 4:
                     chunk = self._sock.recv(4 - len(ack))
@@ -151,7 +185,9 @@ class RoomIoTPublisher:
                     raise ConnectionError("invalid MQTT CONNACK: %r" % (bytes(ack),))
                 if ack[3] != 0:
                     raise ConnectionError("broker refused MQTT connection (code %d)" % ack[3])
-                self._publish_raw(self.topic + "/meta", meta, retain=True)
+                self._publish_raw(self.topic + "/meta", meta, retain=True, qos=self.meta_qos)
+                if self.lwt:
+                    self._publish_raw(self.topic + "/availability", b"online", retain=True, qos=self.meta_qos)
             except BaseException:
                 self._drop()
                 raise

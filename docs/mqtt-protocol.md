@@ -12,18 +12,19 @@ The sensor instance must be enabled; RoomIoT ignores messages for disabled insta
 | Protocol | MQTT 3.1.1 over TCP |
 | Broker | The RoomIoT host, for example `192.168.1.100` or `roomiot.local` |
 | Port | `1883` by default (plain TCP, no TLS) |
-| QoS | 0 for both topics |
+| QoS | 1 for `<topic>/meta` and `<topic>/availability`; 0 for `<topic>` telemetry |
 | Client ID | Unique per connected client |
-| Authentication | Username and password if the broker requires them |
+| Authentication | Optional username and password (`ROOMIOT_MQTT_USER` / `ROOMIOT_MQTT_PASS` on subscriber) |
 
 The broker must be reachable from the remote node. Use plain MQTT only on a trusted network.
 
-Each sensor uses two topics:
+Each sensor uses up to three topics:
 
-| Topic | Retain | Content |
-|---|---|---|
-| `<topic>/meta` | `true` | Descriptor, published when the node connects and after every reconnect |
-| `<topic>` | `false` | One reading per message |
+| Topic | Retain | QoS | Content |
+|---|---|---|---|
+| `<topic>/meta` | `true` | 1 | Descriptor, published when the node connects and after every reconnect |
+| `<topic>/availability` | `true` | 0 or 1 | Optional LWT availability: `"online"` on connect, `"offline"` via MQTT Last Will on unexpected disconnect |
+| `<topic>` | `false` | 0 | One reading per message |
 
 All payloads are UTF-8 JSON objects. Publish the descriptor first.
 
@@ -106,8 +107,16 @@ RoomIoT to a larger value, such as 900 seconds. The allowed custom timeout is a 
 5 to 86400 seconds.
 
 Descriptor messages and MQTT keepalive packets do not reset the offline timeout. The next valid
-reading returns the sensor to **Working**. Closing the MQTT connection before deep sleep does not
-immediately mark the sensor Disconnected.
+reading returns the sensor to **Working**. Closing the MQTT connection cleanly before deep sleep
+does not trigger the Last Will and does not immediately mark the sensor Disconnected.
+
+### Instant offline detection (LWT: `<topic>/availability`)
+
+Always-on nodes can configure an MQTT Last Will and Testament (LWT) on `<topic>/availability` with
+retained payload `"offline"`, and publish retained `"online"` on connect. When the broker detects
+an unexpected disconnect and delivers `"offline"`, RoomIoT immediately marks the sensor
+**Disconnected** without waiting for the offline timeout. When `"online"` or a fresh valid reading
+arrives, the offline flag is cleared.
 
 ## Publishing modes
 

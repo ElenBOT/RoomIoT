@@ -31,6 +31,7 @@ Set CTL_NOSCHED=1 to serve /ctl/* without starting the scheduler (tests).
 """
 import gzip
 import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -529,6 +530,14 @@ class H(http.server.BaseHTTPRequestHandler):
             if self.command not in ("GET", "HEAD"):
                 return self._j(405, {"ok": False, "error": "GET"})
             return self._sse_events()
+        if path0 == "/hub/alerts" or path0.startswith("/hub/alerts/"):
+            import alerts as _alerts
+            body = b""
+            if self.command in ("POST", "PUT", "PATCH"):
+                n = int(self.headers.get("Content-Length") or "0")
+                body = self.rfile.read(n) if n > 0 else b""
+            st, obj = _alerts.handle(self.command, self.path, body)
+            return self._send(st, json.dumps(obj, ensure_ascii=False))
         if path0 in ("/hub/pages", "/hub/detectors") or path0.startswith(("/hub/pages/", "/hub/detectors/")):  # t99u: unified custom pages + detectors
             import pageapi
             try:
@@ -673,14 +682,41 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._send(500, json.dumps({"ok": False, "error": str(e)[:300]}))
         return self._send(404, json.dumps({"ok": False, "error": "not found"}))
 
+    def _check_write_token(self):
+        """Optional ROOMIOT_TOKEN write-guard (Phase 3).
+        When ROOMIOT_TOKEN is unset or empty, all mutating requests proceed unchanged.
+        """
+        tok = os.environ.get("ROOMIOT_TOKEN") or ""
+        if not tok:
+            return True
+        cand = ""
+        auth = self.headers.get("Authorization") or ""
+        if auth[:7].lower() == "bearer ":
+            cand = auth[7:].strip()
+        else:
+            cand = (self.headers.get("X-RoomIoT-Token") or "").strip()
+        if cand and hmac.compare_digest(cand, tok):
+            return True
+        self._send(401, json.dumps({"ok": False, "error": "unauthorized"}),
+                   extra={"WWW-Authenticate": "Bearer"})
+        return False
+
     def do_POST(self):
+        if self.path.startswith("/api/"):
+            return self.send_error(405, "read-only dev proxy")
+        if not self._check_write_token():
+            return
         if self.path.startswith("/ctl/"):
             return self._ctl()
-        if self.path.startswith(("/hub/sensors", "/hub/sensord", "/hub/drivers", "/hub/pages", "/hub/detectors", "/hub/recompute")):
+        if self.path.startswith(("/hub/sensors", "/hub/sensord", "/hub/drivers", "/hub/pages", "/hub/detectors", "/hub/recompute", "/hub/alerts")):
             return self._hub()
         self.send_error(405, "read-only dev proxy")
 
     def do_PUT(self):
+        if self.path.startswith("/api/"):
+            return self.send_error(405, "read-only dev proxy")
+        if not self._check_write_token():
+            return
         if self.path.startswith("/ctl/"):
             return self._ctl()
         if self.path.startswith("/hub/"):
@@ -688,10 +724,21 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_error(405, "read-only dev proxy")
 
     def do_DELETE(self):
+        if self.path.startswith("/api/"):
+            return self.send_error(405, "read-only dev proxy")
+        if not self._check_write_token():
+            return
         if self.path.startswith("/ctl/"):
             return self._ctl()
-        if self.path.startswith(("/hub/pages/", "/hub/detectors/")):
+        if self.path.startswith(("/hub/pages/", "/hub/detectors/", "/hub/alerts/")):
             return self._hub()
+        self.send_error(405, "read-only dev proxy")
+
+    def do_PATCH(self):
+        if self.path.startswith("/api/"):
+            return self.send_error(405, "read-only dev proxy")
+        if not self._check_write_token():
+            return
         self.send_error(405, "read-only dev proxy")
 
 

@@ -623,6 +623,7 @@ async function saveChanges(){
     setMsg("sdSaveMsg","Not saved: "+j.error,"bad");
     setMsg("sdHwSaveMsg","Not saved: "+j.error,"bad");
     if("hardware" in patch||"pins" in patch){ HW_SERVER_ERROR={id:d.id,text:j.error}; paintHardware(); }
+    if(G.RoomIoTDom&&G.RoomIoTDom.toast) G.RoomIoTDom.toast("Save failed: "+(j.error||"error"),"err");
     return false;
   }
   HW_SERVER_ERROR=null;
@@ -639,6 +640,7 @@ async function saveChanges(){
   if(renaming&&!failedApply) saved="Saved · Sensor ID renamed "+d.id+" → "+nid;
   setMsg("sdSaveMsg",saved,failedApply?"bad":"ok");
   setMsg("sdHwSaveMsg",saved,failedApply?"bad":"ok");
+  if(G.RoomIoTDom&&G.RoomIoTDom.toast) G.RoomIoTDom.toast(saved,failedApply?"err":"ok");
   markDirty();
   if(itemsChanged && G.RoomRecompute){
     const before={}; b.items.forEach(x=>{ before[x.key]=String(x.code||"").trim(); });
@@ -1268,7 +1270,23 @@ function wireT116u(){
   on("sdDerCode","input",clearDerErr);
   on("sdDerCode","keydown",e=>{ const ta=e.target; if(e.key==="Tab"&&!e.shiftKey){ e.preventDefault(); const a=ta.selectionStart, b=ta.selectionEnd; ta.value=ta.value.slice(0,a)+"    "+ta.value.slice(b); ta.selectionStart=ta.selectionEnd=a+4; } });
   on("sdDerCode","scroll",()=>{ const hi=$("#sdDerLineHi"); if(hi&&!hi.hidden) highlightDerLine(hi.dataset.lineno); });
-  doc().addEventListener("keydown",e=>{ if(e.key==="Escape"){ if(LEAVE_RES) closeLeave(false); else if(CONFIRM_RES) closeConfirm(false); else if(MODAL) closeDerModal(); else closeAbout(); } });
+  doc().addEventListener("keydown",e=>{
+    if((e.metaKey||e.ctrlKey)&&!e.altKey&&(e.key==="s"||e.key==="S")){
+      e.preventDefault();
+      const sb=$("#sdSaveBtn"), hb=$("#sdHwSave");
+      if(sb&&!sb.disabled) saveChanges();
+      else if(hb&&!hb.disabled) saveChanges();
+      return;
+    }
+    if(e.key==="Escape"){
+      const am=$("#sdAddModal");
+      if(LEAVE_RES) closeLeave(false);
+      else if(CONFIRM_RES) closeConfirm(false);
+      else if(MODAL) closeDerModal();
+      else if(am&&!am.hidden) closeAdd();
+      else closeAbout();
+    }
+  });
 }
 
 function fillRuntime(d){

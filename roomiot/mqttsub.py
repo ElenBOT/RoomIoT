@@ -4,6 +4,7 @@ Remote nodes (an MCU, or another board such as op0-dht) publish to the local Mos
 
   <topic>        data, flat JSON with the driver readings keys, e.g. {"temp": 21.7, "hum": 47.0}
                  (optional "ts": unix seconds; otherwise the arrival time is used)
+  <topic>/availability  optional LWT status ("online" / "offline", retained) for instant offline detection
   <topic>/meta   retained descriptor sent by the node when it starts, e.g.
                  {"schema_version": 1, "sensor_id": "dht11", "model": "DHT11", "node": "op0-dht",
                   "sampling_interval_s": 60, "readings": ["temp", "hum"]}
@@ -144,6 +145,7 @@ def _begin_waiting(sid, st, now):
     st["last_rx"] = None
     st["last_ts"] = None
     st["bad"] = False
+    st["lwt_offline"] = False
     _mark_waiting(sid, st)
 
 
@@ -177,7 +179,8 @@ def on_message(topic, payload, now=None):
     now = now or time.time()
     with _lock:
         targets = [(sid, st) for sid, st in _state.items()
-                   if topic == st["topic"] or topic == st["topic"] + "/meta"]
+                   if topic == st["topic"] or topic == st["topic"] + "/meta"
+                   or topic == st["topic"] + "/availability"]
         applied = None
         for sid, st in targets:
             if not st["enabled"]:
@@ -186,6 +189,25 @@ def on_message(topic, payload, now=None):
                 j = json.loads(payload.decode("utf-8") if isinstance(payload, bytes) else payload)
             except (ValueError, UnicodeDecodeError):
                 j = None
+            if topic.endswith("/availability") and topic == st["topic"] + "/availability":
+                raw_av = (payload.decode("utf-8", "replace") if isinstance(payload, bytes) else str(payload)).strip()
+                av_state = ""
+                if isinstance(j, dict):
+                    av_state = str(j.get("state") or j.get("status") or "").strip().lower()
+                else:
+                    av_state = raw_av.lower()
+                if av_state == "offline":
+                    st["lwt_offline"] = True
+                    st["awaiting"] = False
+                    _mark_disconnected(sid, st, "Node reported offline (LWT on %s/availability)" % st["topic"])
+                    applied = sid
+                elif av_state == "online":
+                    was_lwt = st.get("lwt_offline")
+                    st["lwt_offline"] = False
+                    if was_lwt:
+                        _begin_waiting(sid, st, now)
+                    applied = sid
+                continue
             if topic.endswith("/meta") and topic == st["topic"] + "/meta":
                 if not isinstance(j, dict):
                     if payload in (b"", ""):
@@ -222,6 +244,7 @@ def on_message(topic, payload, now=None):
             if st.get("awaiting") and since is not None and ts < since:
                 continue        # packet stamped before this enable: stale, keep waiting
             st["awaiting"] = False
+            st["lwt_offline"] = False
             prev = st.get("last_ts")
             if prev is not None and ts > prev:
                 st["last_interval_s"] = round(ts - prev, 1)
@@ -267,6 +290,7 @@ def reload_config():
             if st["enabled"]:
                 want.add(st["topic"])
                 want.add(st["topic"] + "/meta")
+                want.add(st["topic"] + "/availability")
         cur = _status.setdefault("subs", set())
         sub, unsub = sorted(want - cur), sorted(cur - want)
         _status["subs"] = want
@@ -278,6 +302,8 @@ def check_timeouts(now=None):
     with _lock:
         for sid, st in _state.items():
             if not st.get("enabled"):
+                continue
+            if st.get("lwt_offline"):
                 continue
             tmo = st.get("timeout_s", 180)
             if st.get("awaiting"):
@@ -316,7 +342,8 @@ def info(sid):
         out = {"broker_connected": bool(_status.get("connected")), "broker_error": _status.get("error")}
         if st:
             out.update(topic=st.get("topic"), meta=st.get("meta"), last_interval_s=st.get("last_interval_s"),
-                       timeout_s=st.get("timeout_s"), last_received_at=st.get("last_rx"))
+                       timeout_s=st.get("timeout_s"), last_received_at=st.get("last_rx"),
+                       availability=("offline" if st.get("lwt_offline") else ("online" if st.get("last_rx") is not None else None)))
         return out
 
 
@@ -334,7 +361,10 @@ def _run():
     while not _stop.is_set():
         try:
             if cli is None:
-                cli = mqtt311.Client("roomiot-subscriber-%d" % os.getpid(), keepalive=60)
+                mqtt_user = os.environ.get("ROOMIOT_MQTT_USER") or None
+                mqtt_pass = os.environ.get("ROOMIOT_MQTT_PASS") if mqtt_user is not None else None
+                cli = mqtt311.Client("roomiot-subscriber-%d" % os.getpid(), keepalive=60,
+                                     username=mqtt_user, password=mqtt_pass)
                 cli.connect(BROKER_HOST, BROKER_PORT, timeout=5)
                 with _lock:
                     _status.update(connected=True, error=None, since=time.time())
@@ -350,7 +380,7 @@ def _run():
                 if unsub:
                     cli.unsubscribe(unsub)
                 if sub:
-                    cli.subscribe(sub)       # retained /meta descriptors are delivered on subscribe
+                    cli.subscribe(sub, qos=1)  # QoS 1 for /meta and /availability delivery
                 last_reload = now
             if now - last_watch >= WATCH_S:
                 check_timeouts(now)

@@ -1593,7 +1593,22 @@
     if ($("peLeaveStay")) $("peLeaveStay").addEventListener("click", () => peCloseLeave(false));
     if ($("peLeaveDiscard")) $("peLeaveDiscard").addEventListener("click", () => peCloseLeave(true));
     if ($("peLeaveModal")) $("peLeaveModal").addEventListener("click", (e) => { if (e.target === $("peLeaveModal")) peCloseLeave(false); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && peLeaveResolve) peCloseLeave(false); });
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "s" || e.key === "S")) {
+        e.preventDefault();
+        const btn = $("peSaveBtn");
+        if (btn && !btn.disabled) savePage();
+        return;
+      }
+      if (e.key === "Escape") {
+        if (peLeaveResolve) { peCloseLeave(false); return; }
+        if (confirmResolve) { closeConfirm(false); return; }
+        const mm = $("peMetricModal");
+        if (mm && !mm.hidden) { closeMetricModal(); return; }
+        const am = $("peAxisModal");
+        if (am && !am.hidden) { closeAxisModal(); return; }
+      }
+    });
     document.addEventListener("click", async (e) => {
       const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
       if (!a || a.target === "_blank" || peLeaveOk) return;
@@ -1709,6 +1724,7 @@
       const j = await r.json();
       if (!r.ok || !j.ok) {
         setStatus("Error: " + (j.error || "Save failed"), "err");
+        if (window.RoomIoTDom && window.RoomIoTDom.toast) window.RoomIoTDom.toast("Save failed: " + (j.error || "error"), "err");
         focusFirstError(highlightServerError(j.error || ""));
         return;
       }
@@ -1723,12 +1739,11 @@
       fillForm();
       if (oldId && oldId !== PAGE_ID) loadPageDetectors();
       refreshPageList();
-      setStatus(
-        oldId && oldId !== PAGE_ID
-          ? ('Saved and renamed dashboard "' + oldId + '" → "' + PAGE_ID + '"!')
-          : ('Saved dashboard "' + j.page.title + '"!'),
-        "ok"
-      );
+      const _okMsg = oldId && oldId !== PAGE_ID
+        ? ('Saved and renamed dashboard "' + oldId + '" → "' + PAGE_ID + '"!')
+        : ('Saved dashboard "' + j.page.title + '"!');
+      setStatus(_okMsg, "ok");
+      if (window.RoomIoTDom && window.RoomIoTDom.toast) window.RoomIoTDom.toast(_okMsg, "ok");
       // t155u: changedComp was referenced but never defined (ReferenceError after every successful save)
       const savedComp = snapshotComputedExprs(j.page);
       const changedComp = ((j.page && j.page.metrics) || []).filter((m) =>

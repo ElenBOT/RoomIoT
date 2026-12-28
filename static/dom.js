@@ -118,7 +118,36 @@
     return j;
   }
 
-  const api = { el, fmtVal, ago, apiJson };
+  /**
+   * Show a non-blocking toast notification (Phase 3).
+   * kind: "info" | "ok" | "err" (default "info"), auto-dismisses after durationMs (~3000 ms).
+   */
+  function toast(msg, kind, durationMs) {
+    if (typeof document === "undefined" || !document.body) return null;
+    const k = kind === "ok" || kind === "err" ? kind : "info";
+    const ms = typeof durationMs === "number" && durationMs > 0 ? durationMs : 3000;
+    let stack = document.getElementById("roomiot-toast-stack");
+    if (!stack) {
+      stack = document.createElement("div");
+      stack.id = "roomiot-toast-stack";
+      stack.setAttribute("role", "status");
+      stack.setAttribute("aria-live", "polite");
+      document.body.appendChild(stack);
+    }
+    const item = document.createElement("div");
+    item.className = "ri-toast ri-toast-" + k;
+    item.textContent = String(msg == null ? "" : msg);
+    stack.appendChild(item);
+    setTimeout(function () {
+      item.classList.add("ri-toast-out");
+      setTimeout(function () {
+        if (item.parentNode) item.parentNode.removeChild(item);
+      }, 220);
+    }, ms);
+    return item;
+  }
+
+  const api = { el, fmtVal, ago, apiJson, toast };
   G.RoomIoTDom = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

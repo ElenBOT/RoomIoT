@@ -460,3 +460,12 @@ body.pe-reordering{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .rl-row.st-disconnected{border-left-color:var(--bad)}
 .rl-row.st-simulated{border-left-color:var(--aqi)}
 .rl-row.on{border-left-color:var(--accent)}   /* selected row keeps the accent bar, now left of the grip */
+
+/* Phase 3: non-blocking toast notifications */
+#roomiot-toast-stack{position:fixed;right:14px;bottom:14px;z-index:9999;display:flex;flex-direction:column;gap:6px;pointer-events:none;max-width:min(360px,calc(100vw - 28px))}
+.ri-toast{pointer-events:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:7px 11px;font-size:12.5px;line-height:1.35;box-shadow:0 4px 14px rgba(0,0,0,.16);opacity:1;transform:translateY(0);transition:opacity .2s ease,transform .2s ease}
+.ri-toast-ok{border-left-color:var(--good)}
+.ri-toast-err{border-left-color:var(--bad)}
+.ri-toast-info{border-left-color:var(--accent)}
+.ri-toast-out{opacity:0;transform:translateY(6px)}
+@media (max-width:560px){#roomiot-toast-stack{left:14px;right:14px;max-width:none}}
