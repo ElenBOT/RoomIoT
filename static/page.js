@@ -34,7 +34,6 @@
     baseFrom: null,
     baseTo: null,
     sel: null,
-    driverInfo: {},
     stockMarket: false,
     stockBar: "auto",
   };

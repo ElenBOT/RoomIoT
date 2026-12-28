@@ -1,64 +1,11 @@
-/* Temp-page extras. Shared chrome lives in common.css. */
+/* Dashboard extras. Shared chrome lives in common.css; layout rules live in page.css. */
 .errmsg{color:var(--bad);font-size:12px;font-weight:600;min-width:0;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gp-storage,.gp-export,.gp-display{flex:0 0 auto}
-.gp-delete{flex:1 1 auto;min-height:96px}
-#delSize{margin-bottom:6px}
-.est{font-size:13px;color:var(--muted);width:100%;margin-top:2px} .est b{color:var(--ink)}
+.gp-display{flex:0 0 auto}
+.est{font-size:13px;color:var(--muted);width:100%;margin-top:2px}
+.est b{color:var(--ink)}
 .danger button{border-color:var(--bad);color:var(--bad);background:var(--danger-bg);font-weight:600}
-
-#acGear{width:26px;height:26px;padding:0;flex:0 0 auto;border-radius:6px;
-  display:inline-flex;align-items:center;justify-content:center;line-height:1}
-#acGear svg{width:14px;height:14px;display:block}
-#acGear:hover{border-color:var(--accent);color:var(--accent)}
-#acModal{display:none;position:fixed;inset:0;z-index:300;
-  align-items:center;justify-content:center;padding:16px}
-#acModal.open{display:flex}
-#acModal .ac-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}
-#acModal .ac-box{position:relative;z-index:1;width:min(340px,100%);
-  max-height:min(90dvh,560px);overflow-y:auto;background:var(--panel);
-  border:1px solid var(--line);border-radius:12px;padding:12px 14px;
-  box-shadow:0 16px 48px rgba(0,0,0,.28)}
-#acModal .ac-head{display:flex;align-items:center;justify-content:space-between;
-  gap:8px;margin-bottom:8px}
-#acModal .ac-head h3{margin:0;font-size:13px;font-weight:700}
-#acModalClose{width:28px;height:28px;padding:0;font-size:16px;line-height:1;
-  display:inline-flex;align-items:center;justify-content:center}
-#acModal .r label{flex:0 0 72px}
-#acModal .ac-field{margin:0 0 14px;padding:0 0 12px;
-  border-bottom:1px solid var(--line)}
-#acModal .ac-field:last-of-type{margin-bottom:4px;padding-bottom:0;border-bottom:none}
-#acModal .ac-field .r{margin-bottom:0}
-#acModal .ac-field .hint{margin:6px 0 0 0;padding-left:0;line-height:1.4}
-
-/* Two-chart layouts (side / stacked / combined). Feels-like is an overlay
-   on the temperature chart when Plot feels-like is on — no third chart. */
-body[data-layout="sbs"] .plots{grid-template-columns:1fr 1fr;grid-template-rows:1fr}
-body[data-layout="ud"]  .plots{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
-body[data-layout="mix"] .plots{grid-template-columns:1fr;grid-template-rows:1fr}
-#cardM{display:none}
-body[data-layout="mix"] #cardM{display:flex}
-body[data-layout="mix"] #cardT,
-body[data-layout="mix"] #cardH{display:none}
-
-#feelsToggleRow.r.checks{
-  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-  gap:8px;width:100%;align-items:stretch;margin-bottom:0;
-}
-#feelsToggleRow.r.checks > label{
-  flex:unset;min-width:0;margin:0;width:auto;max-width:none;
-  font-size:13px;gap:5px;
-}
-#feelsToggleRow.r.checks > label span{
-  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
 
 @media (max-width:760px){
   #errmsg{display:none}
-  body[data-layout="sbs"] .plots,
-  body[data-layout="ud"] .plots,
-  body[data-layout="mix"] .plots{
-    grid-template-columns:1fr !important;grid-template-rows:1fr 1fr}
-  #feelsToggleRow.r.checks{gap:6px}
-  #feelsToggleRow.r.checks > label{font-size:12px;gap:4px}
 }
