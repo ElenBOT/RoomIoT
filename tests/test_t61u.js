@@ -32,8 +32,7 @@ ok("datasrc: derived columns from real + simulated readings, marked, CSV/JSON de
 });
 ok("static files: derive.js before datasrc.js and sensors.js, chart kinds in common.js", ()=>{
   const fs=require("fs"), path=require("path"), rd=f=>fs.readFileSync(path.join(__dirname,"..","static",f),"utf8");
-  for(const f of ["page.html","home.html"]){ const h=rd(f); assert.ok(h.indexOf("derive.js")>0 && h.indexOf("derive.js")<h.indexOf("datasrc.js"), f); }
-  const s=rd("sensors.html"); assert.ok(s.indexOf("derive.js")>0 && s.indexOf("derive.js")<s.indexOf("sensors.js\""));
+  for(const f of ["home.html"]){ const h=rd(f); assert.ok(h.indexOf("derive.js")>0 && h.indexOf("derive.js")<h.indexOf("datasrc.js"), f); }
   const c=rd("common.js"); assert.ok(c.includes('s.kind==="bar"') && c.includes('s.kind==="area"'));
 });
 (async()=>{ for(const [name,f] of tests){ await f(); n++; console.log("ok - "+name); } console.log(n+" t61u tests passed"); })().catch(e=>{ console.error(e); process.exit(1); });

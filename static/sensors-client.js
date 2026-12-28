@@ -1,27 +1,39 @@
-/* t59u: browser side of the sensor definitions (sensors/*.json on the board, /hub/sensors*).
-   - Simulated values (BH1750, ENS160, user "simulated" definitions) are produced on the
-     8081 server by each definition's read script (sandboxed) and fetched here as series:
-     GET /hub/sensors/<id>/series?from&to&step&tz. Values are cached per definition in a
-     table keyed by step-aligned time.
-   - If the server cannot be reached and the definition still has its UNCHANGED built-in
-     script, the identical JavaScript copy in common.js (RoomIoT.demo) is used instead
-     (a test checks both give the same numbers). A changed script has no browser copy.
-   - User simulated definitions add values "<def id>.<key>" to RoomNav.VALUES so user
-     pages and the Home download can pick them.
+/* Browser side of sensor definitions & history series (backed by /hub/drivers*).
+   - Sensor metadata is loaded from GET /hub/drivers and cached in localStorage.
+   - History series are fetched from GET /hub/drivers/<id>/series?from&to&step&tz and cached
+     per sensor in a table keyed by step-aligned time.
+   - Extra real sensors add values "<id>.<key>" to RoomNav.VALUES so user pages and downloads
+     can pick them.
    No eval; definition text is only ever put in the page with textContent. */
 (function(G){
 "use strict";
 const CACHE="hubSensors_v1";
 const BUILTIN_SRC={light:"bh1750", air:"ens160", temp:"aht20"};
 const DEVICE_SENSOR={temp:"aht20", light:"bh1750", air:"ens160", ac:"ir-led", rf433:"rf433"};
+const CAT_TO_TYPE={temp_hum:"temp_hum", light:"light", air:"air"};
 const MAX_POINTS=30000, MAX_TOTAL=200000;
 let DEFS=null, LOADING=null;
-const TABLES={};      // defId -> {keys, rows: Map(t -> [v...]), steps:Set, hi}
+const TABLES={};      // defId -> {keys, rows: Map(t -> [v...]), hi}
 const listeners=[];
 
 function lsGet(){ try{ const j=JSON.parse(localStorage.getItem(CACHE)||"null"); return Array.isArray(j)?j:null; }catch(e){ return null; } }
-function slim(d){ return {id:d.id,name:d.name,model:d.model,vendor:d.vendor,kind:d.kind,device_type:d.device_type,mode:d.mode,
+function slim(d){ return {id:d.id,name:d.name,model:d.model,vendor:d.vendor,kind:d.kind||"sensor",device_type:d.device_type||"generic",mode:d.mode||"real",
   builtin:!!d.builtin,script_builtin:!!d.script_builtin,sampling:d.sampling,values:d.values,protocol:{type:d.protocol&&d.protocol.type}}; }
+function driverToDef(d){
+  const vals=[];
+  for(const r of (d.readings||[])){
+    vals.push({key:r.key,label:r.label||r.key,unit:r.unit||"",decimals:r.digits!=null?r.digits:1,color:r.color||"#5b6b7a",kind:"raw"});
+  }
+  for(const dv of (d.derived||[])){
+    vals.push({key:dv.key,label:dv.label||dv.key,unit:dv.unit||"",decimals:dv.digits!=null?dv.digits:1,color:dv.color||"#5b6b7a",kind:"derived",text:dv.type==="text"});
+  }
+  return {
+    id:d.id, name:d.name, model:d.model, vendor:d.vendor, kind:"sensor",
+    device_type:CAT_TO_TYPE[d.category]||"generic", mode:"real",
+    builtin:true, script_builtin:false, sampling:d.sampling, values:vals,
+    protocol:{type:(d.manifest&&d.manifest.protocol)||d.driver_transport||""},
+  };
+}
 DEFS=lsGet();
 function tz(){ return -new Date().getTimezoneOffset(); }
 function defs(){ return DEFS||[]; }
@@ -35,8 +47,8 @@ function setDefs(list){
 async function load(force){
   if(LOADING && !force) return LOADING;
   LOADING=(async()=>{
-    try{ const r=await fetch("/hub/sensors",{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status);
-      const j=await r.json(); setDefs(j.defs||[]); return j; }
+    try{ const r=await fetch("/hub/drivers",{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status);
+      const j=await r.json(); const list=(j.drivers||[]).map(driverToDef); setDefs(list); return j; }
     catch(e){ return null; }
   })();
   return LOADING;
@@ -49,7 +61,7 @@ function mapKey(k){
   return null;
 }
 function defForDevice(dev){ return dev ? (dev.sensor||DEVICE_SENSOR[dev.id]||null) : null; }
-/* t79u: real = read by its C plugin in sensord; values come only from the stored history */
+/* real = read by its C plugin in sensord or MQTT; values come from stored history */
 const REAL_BUILTIN=["aht20","aht21","bh1750","ens160"];
 function isRealDef(id){ const d=get(id); return d ? d.mode==="real" : REAL_BUILTIN.includes(id); }
 function mirrorOk(id){ if(isRealDef(id)) return false; const d=get(id); return !!d && d.builtin && d.script_builtin && d.mode==="simulated"; }
@@ -69,7 +81,7 @@ async function fetchSeries(id, from, to, step, opt){
     const ctl=typeof AbortController!=="undefined"?new AbortController():null;
     const timer=ctl&&opt.timeout?setTimeout(()=>ctl.abort(),opt.timeout):null;
     try{
-      const r=await fetch(`/hub/sensors/${encodeURIComponent(id)}/series?from=${s}&to=${e}&step=${step}&tz=${tz()}`,{cache:"no-store",signal:ctl?ctl.signal:undefined});
+      const r=await fetch("/hub/drivers/"+encodeURIComponent(id)+"/series?from="+s+"&to="+e+"&step="+step+"&tz="+tz(),{cache:"no-store",signal:ctl?ctl.signal:undefined});
       const j=await r.json().catch(()=>({ok:false,error:"HTTP "+r.status}));
       if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
       T.keys=j.keys;
@@ -119,7 +131,7 @@ async function preparePage(page, devId){
   catch(e){ live(id, step); return {ok:false, id, step, via:mirrorOk(id)?"mirror":"none", error:e.message}; }
 }
 /* every simulated / real definition that is not a built-in device's own sensor → extra values "<def id>.<key>"
-   for user pages / downloads (t88u: includes real ones such as the AHT21 combo board) */
+   for user pages / downloads */
 function extendCatalog(){
   const N=G.RoomNav; if(!N||!N.VALUES) return;
   for(const k of Object.keys(N.VALUES)) if(N.VALUES[k]&&N.VALUES[k].fromDef) delete N.VALUES[k];
@@ -132,8 +144,23 @@ function extendCatalog(){
   }
 }
 async function valuesNow(){
-  try{ const r=await fetch("/hub/sensors/values?tz="+tz(),{cache:"no-store"}); if(!r.ok) throw 0; const j=await r.json(); return j.values||{}; }
-  catch(e){ return null; }
+  try{
+    const r=await fetch("/hub/drivers",{cache:"no-store"});
+    if(!r.ok) throw 0;
+    const j=await r.json();
+    const out={};
+    for(const d of (j.drivers||[])){
+      const vals=Object.assign({}, (d.live&&d.live.values)||{});
+      if(d.computed){
+        for(const k of Object.keys(d.computed)){
+          const c=d.computed[k];
+          if(c && c.value!=null) vals[k]=c.value;
+        }
+      }
+      out[d.id]={t:(d.live&&d.live.ts)||0, values:vals};
+    }
+    return out;
+  } catch(e){ return null; }
 }
 const api={load, defs, get, setDefs, tz, mapKey, defForDevice, mirrorOk, isRealDef, fetchSeries, value, prefetchKeys, preparePage,
   extendCatalog, valuesNow, live, stepOf, onChange:f=>listeners.push(f), _tables:TABLES, DEVICE_SENSOR, BUILTIN_SRC};

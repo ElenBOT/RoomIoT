@@ -65,16 +65,14 @@ class EnglishOnly(unittest.TestCase):
     def test_server_messages_are_english(self):
         import os as _os, sys as _sys  # backend modules live in roomiot/
         _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "roomiot"))
-        import sensordefs as S
-        d = S.template("i2c-reg")
-        d["protocol"]["address"] = 999
-        with self.assertRaises(S.DefError) as cm:
-            S.validate(d)
+        import drivers as D
+        import hardware as H
+        with self.assertRaises(D.DriverError) as cm:
+            D.update_prefs("nonexistent_sensor_xyz", {})
         self.assertFalse(CJK.search(str(cm.exception)))
-        for t in S.payload()["templates"]:
-            self.assertFalse(CJK.search(t["title"]), t)
-        self.assertFalse(CJK.search(repr(S.PROTOCOLS)))
-        self.assertFalse(CJK.search(repr(S.BOARD)))
+        for e in D.effective_all():
+            self.assertFalse(CJK.search(repr(e.get("name", ""))), e["id"])
+        self.assertFalse(CJK.search(repr(H.PROTOCOL_ORDER)))
 
     def test_node_ui_tests(self):
         import shutil

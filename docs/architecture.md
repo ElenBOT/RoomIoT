@@ -143,7 +143,8 @@ Key design choices:
 | `controllers.py` | 143 | Controls list and `data/controller_prefs.json` |
 | `hubinfo.py` | 290 | `GET /hub/status` system and network status for Home |
 | `devreg.py` | 512 | Device registry `devices.json` and settings |
-| `sensordefs.py`, `sensordefs_builtin.py`, `sensorbox.py`, `sensorbox_child.py` | 1410 / 488 / 250 / 490 | Older sensor-definition layer; still serves read routes under `/hub/sensors*` used by `sensors-client.js` |
+| `metrics.py` | 166 | Stdlib-only Prometheus `/metrics` (0.0.4) exposition (uptime, DB size, pipe buffer/flushes, SSE, MQTT, alerts, sensors) |
+| `sdnotify.py` | 64 | Stdlib-only systemd `sd_notify` helper (`READY=1`, `WATCHDOG=1`, `STOPPING=1` over `NOTIFY_SOCKET`) |
 | `acdev.py`, `ac_detect.py` | 121 / 376 | AC-run detection for `GET /api/ac` |
 
 ### Frontend modules (`static/`)
@@ -158,7 +159,7 @@ Key design choices:
 | `page.js` | 2374 | Dashboard view: metric cards, plots, range selection |
 | `page-editor.js` | 2388 | Manage dashboards: metrics, plots, layouts, detectors; Ctrl/Cmd+S save, Esc |
 | `sensors.js` | 1441 | Manage sensors: prefs, derived readings; Ctrl/Cmd+S save, Esc |
-| `sensors-client.js` | 143 | Browser client for the older `/hub/sensors*` series routes |
+| `sensors-client.js` | 160 | Browser client for `/hub/drivers` and `/hub/drivers/<id>/series` |
 | `download-modal.js` | 416 | Shared download dialog: range, columns, format, interval (`raw`, `1m`, `5m`, `1h`) |
 | `derive.js`, `datasrc.js` | 146 / 208 | Browser-side formula helpers and data sources |
 | `shared-ui.js`, `list-reorder.js`, `about-help.js`, `fonts.js`, `i18n.js` | | Shared widgets, drag reorder, About popups, fonts |
@@ -246,15 +247,16 @@ Why this matters on an embedded SBC:
    computed metrics). After the commit it publishes the SSE `sample` event.
 3. A flush happens when the buffer is due (`ROOMIOT_FLUSH_S`, default **10** seconds; `0` writes
    immediately). If a flush fails, the rows are put back into the buffer and retried.
-4. `Pipe.history()` forces a flush before reading, so that endpoint sees buffered rows.
-5. On `SIGTERM`/`SIGINT`, `server.py` closes SSE clients and calls `PIPE.stop()`, which joins the
-   watcher thread and flushes. An `atexit` hook also flushes on normal interpreter exit.
+4. Every `history.db` read path (`page_query.py`, `export.py`, `pageapi.py`, `driverapi.py`,
+   `localapi.py`, and `Pipe.history()`) calls `sensorpipe.flush_if_buffered(db_path)` before opening
+   a read-only connection, so charts, series, and exports see freshly polled readings immediately
+   without waiting for the next timer tick. When the buffer is empty, `flush_if_buffered()` is a no-op.
+5. On `SIGTERM`/`SIGINT`, `server.py` sends `STOPPING=1` via `sdnotify`, closes SSE clients, and calls
+   `PIPE.stop()`, which joins the watcher thread and flushes. An `atexit` hook also flushes on normal
+   interpreter exit.
 
 Consequences to keep in mind:
 
-- Dashboard queries, exports and the older series routes read the database directly, so the newest
-  rows can lag by up to the flush interval. Live "current" values come from the RAM pool and are not
-  affected.
 - A hard kill (`SIGKILL`, power loss) loses at most the rows buffered since the last flush.
 
 Batching plus WAL turns many small per-sample commits into a few grouped commits, which is the main
@@ -643,6 +645,14 @@ in CI.
 - Do not reboot the board from scripts; on some boards a reboot needs a manual power cycle. See
   [deploy-and-operations.md](deploy-and-operations.md).
 - Logs: `journalctl -u room-iot.service`.
+- Prometheus metrics: `GET /metrics` (`text/plain; version=0.0.4`, `Cache-Control: no-store`) exposes
+  `roomiot_up`, `roomiot_process_uptime_seconds`, `roomiot_db_size_bytes`, `roomiot_pipe_buffered_rows`,
+  `roomiot_pipe_flushes_total`, `roomiot_pipe_flush_errors_total`, `roomiot_sse_clients`,
+  `roomiot_mqtt_connected`, `roomiot_alert_rules_total`, `roomiot_alert_events_total`, and
+  `roomiot_sensors_total{status="working|error|other"}`.
+- Systemd integration: `roomiot/sdnotify.py` sends `READY=1` once listening, pings `WATCHDOG=1` at
+  half of `WATCHDOG_USEC` when enabled, and sends `STOPPING=1` on clean shutdown (clean no-op when
+  `NOTIFY_SOCKET` is unset).
 - Backups: use `python3 -m roomiot.db backup <dst>` for `history.db`, and copy the JSON files in
   `data/` (`sensor_prefs.json`, `pages.json`, `alerts.json`, `controller_prefs.json`).
 - Never commit runtime files (`data/`, `devices.json.bak`, logs) or local leftovers.
@@ -653,14 +663,6 @@ in CI.
 
 Found while writing this document; useful starting points for later clean-up:
 
-- `page_schema.py` and `sensorpipe.py` docstrings still say that computed dashboard metrics are
-  never stored and are computed in the browser. Since rollups were added they are materialized in
-  `computed_readings` / `computed_text`.
-- [data-storage.md](data-storage.md) still describes `history.db` as journal mode `delete` and lists
-  pre-RLE row counts.
-- The older `/hub/sensors*` layer (`sensordefs.py`, `sensordefs_builtin.py`, `sensorbox*.py`) is
-  still present and `static/sensors-client.js` still reads `/hub/sensors`, `/hub/sensors/<id>/series`
-  and `/hub/sensors/values`.
 - `server.py` still carries historical comments about an earlier development copy and a proxy.
 - `static/sensors-client.js` `live()` uses a 15 s `setInterval` that is not paused for hidden tabs.
 - `compact_rle_text()` opens its own `sqlite3.connect` instead of `db.open_rw()`.

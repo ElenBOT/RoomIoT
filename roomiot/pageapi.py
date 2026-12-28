@@ -69,6 +69,8 @@ _AC_RUNS_LOCK = threading.Lock()
 
 def _data_version():
     try:
+        import sensorpipe as _sp
+        _sp.flush_if_buffered(pages.HISTORY_DB)
         with _db.open_ro(pages.HISTORY_DB, timeout=5.0) as conn:
             return conn.execute("SELECT MAX(rowid) FROM readings").fetchone()[0]
     except Exception:
@@ -369,6 +371,8 @@ def handle(h, path, method):
                 try:
                     refs = computepy.validate_expr(code, allowed_refs=allowed or None, computed_keys=ckeys)
                     sample = {}
+                    import sensorpipe as _sp
+                    _sp.flush_if_buffered(pages.HISTORY_DB)
                     if os.path.isfile(pages.HISTORY_DB):
                         with _db.open_ro(pages.HISTORY_DB, timeout=3.0) as conn:
                             for r in refs:

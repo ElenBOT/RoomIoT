@@ -64,8 +64,7 @@ class Mqtt(unittest.TestCase):
         self.assertEqual(D.effective("dht11")["sampling"]["interval_s"], 60)   # timeout patch keeps interval
 
     def test_sensord_conf_skips_mqtt(self):
-        import sensordefs as S
-        SB.write_conf(S.load_all()["defs"])
+        SB.write_conf(D.all_defs())
         conf = open(SB.paths()["conf"]).read()  # plugins may be unbuilt in the temp dir
         ids = [l.split()[0] for l in conf.splitlines() if l and not l.startswith("#")]
         self.assertNotIn("dht11", ids)

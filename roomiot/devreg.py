@@ -78,19 +78,19 @@ _DEFAULT_BY_ID = {d["id"]: d for d in DEFAULT["devices"]}
 # with "sensor": "<definition id>". If the definitions cannot be loaded at all, the
 # built-in defaults above are used unchanged.
 try:
-    import sensordefs as _sd
+    import drivers as _drv
 except Exception:  # noqa: BLE001
-    _sd = None
+    _drv = None
 MODE_TO_KIND = {"real": "real", "simulated": "simulated", "dry_run": "not_wired", "planned": "planned"}
 DEF_TYPE_OK = {"temp_hum": ("temp_hum",), "light": ("light",), "air": ("air",), "ir_ac": ("ir_ac",),
                "rf433": ("rf433",), "custom": ()}
 
 
 def _defs():
-    if _sd is None:
+    if _drv is None:
         return {}
     try:
-        return {d["id"]: d for d in _sd.load_all()["defs"]}
+        return {d["id"]: d for d in _drv.all_defs()}
     except Exception:  # noqa: BLE001
         return {}
 

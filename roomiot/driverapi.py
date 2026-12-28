@@ -24,8 +24,8 @@ import sensorbuild as SB
 
 
 def _pipe():
-    import sensordefs as S
-    return S.PIPE
+    import sensorpipe
+    return sensorpipe.active_pipe()
 
 
 def _runtime_by_id():
@@ -116,6 +116,8 @@ def last_interval_from_history(eff):
     if not path or not os.path.exists(path) or not eff.get("readings"):
         return None
     ref = "%s.%s" % (eff["id"], eff["readings"][0]["key"])
+    import sensorpipe
+    sensorpipe.flush_if_buffered(path)
     try:
         with _db.open_ro(path, timeout=5) as db:
             rows = db.execute("SELECT ts FROM readings WHERE ref = ? ORDER BY ts DESC LIMIT 2", (ref,)).fetchall()
@@ -202,7 +204,7 @@ def view(eff, runtime=None, sensord_running=None, now=None):
                transport=(eff.get("hardware") or {}).get("transport"),
                prefs=eff["prefs"],
                api={"prefs": "/hub/drivers/%s/prefs" % sid, "preview": "/hub/drivers/%s/preview" % sid,
-                    "readings": "/hub/sensors/%s/readings" % sid})
+                    "readings": "/hub/drivers/%s/series" % sid})
     return out
 
 
@@ -299,11 +301,7 @@ def handle(h, path, m):
                 return h._j(405, {"ok": False, "error": "POST"})
             archived = drivers.remove_driver(sid)
             r = _apply_sensord()          # sensord re-reads its config: the removed plugin is stopped
-            try:
-                import sensordefs as S
-                S.sim_cache_clear(sid)
-            except Exception:  # noqa: BLE001
-                pass
+            pass
             return h._j(200, {"ok": True, "removed": sid, "archived": archived, "sensord": r,
                               "note": "readings history kept; the driver stays in the driver pool; adding the same Sensor ID again restores its settings"})
         if sub == "prefs":
@@ -352,11 +350,7 @@ def handle(h, path, m):
                     pass
             e = drivers.effective(sid)
             r = _apply_sensord() if (renamed_from or "sampling" in body or "enabled" in body or "hardware" in body) else {}
-            if "sampling" in body or renamed_from:
-                import sensordefs as S
-                S.sim_cache_clear(sid)
-                if renamed_from:
-                    S.sim_cache_clear(renamed_from)
+
             if renamed_from:
                 drivers.finish_history_sweep()
             return h._j(200, dict(hardware_view(e), **{"ok": True, "effective": {k: e[k] for k in ("name", "sampling", "enabled", "hardware", "derived", "derived_py", "derived_source", "derived_error")},
@@ -413,6 +407,45 @@ def handle(h, path, m):
                 fmt = str(val)
             return h._j(200, dict(base, ok=True, result=val, formatted_result=fmt,
                                   type="bool" if isinstance(val, bool) else "text" if isinstance(val, str) else "none" if val is None else "number"))
+        if sub == "series":
+            if m not in ("GET", "HEAD"):
+                return h._j(405, {"ok": False, "error": "GET"})
+            import sqlite3
+            import db as _db
+            import sensorpipe
+            eff = drivers.effective(sid)
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(h.path).query)
+            now = int(time.time())
+            frm = int(float((q.get("from") or [str(now - 86400)])[0]))
+            to = min(int(float((q.get("to") or [str(now)])[0])), now + 86400)
+            step = max(1, int(float((q.get("step") or [str(eff["sampling"]["interval_s"])])[0])))
+            keys = [r["key"] for r in eff["readings"]] + [dv["key"] for dv in eff["derived"]]
+            refs = ["%s.%s" % (sid, k) for k in keys]
+            p = _pipe()
+            db_path = p.history_path if p is not None else os.path.join(SB._data(), "history.db")
+            sensorpipe.flush_if_buffered(db_path)
+            buckets = {}
+            if os.path.exists(db_path) and refs:
+                ph = ",".join("?" for _ in refs)
+                try:
+                    with _db.open_ro(db_path, timeout=5) as db:
+                        for b, ref, avg in db.execute(
+                            "SELECT (ts / ?) * ? AS b, ref, AVG(value) FROM readings "
+                            "WHERE ref IN (%s) AND ts BETWEEN ? AND ? GROUP BY b, ref ORDER BY b" % ph,
+                            (step, step, *refs, frm, to),
+                        ):
+                            buckets.setdefault(int(b), {})[ref.split(".", 1)[1]] = avg
+                        for b, ref, txt in db.execute(
+                            "SELECT (ts / ?) * ? AS b, ref, text FROM readings_text "
+                            "WHERE ref IN (%s) AND ts BETWEEN ? AND ? ORDER BY ts" % ph,
+                            (step, step, *refs, frm, to),
+                        ):
+                            buckets.setdefault(int(b), {})[ref.split(".", 1)[1]] = txt
+                except sqlite3.OperationalError:
+                    pass
+            rows = [[t] + [buckets[t].get(k) for k in keys] for t in sorted(buckets)]
+            return h._j(200, {"ok": True, "id": sid, "keys": keys, "rows": rows,
+                              "step": step, "from": frm, "to": to, "source": "sensord"})
         if sub == "export":
             if m not in ("GET", "HEAD"):
                 return h._j(405, {"ok": False, "error": "GET"})

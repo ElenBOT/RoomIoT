@@ -1,153 +1,74 @@
-"""The Python half of the sensor pipeline (t65u; t92u: manifest-driven, safe formulas).
+"""The Python half of the sensor pipeline (manifest-driven, safe formulas).
 
     sensord (C)   --acquire()-->  /run/sensor_ctx/<id>.json      (tmpfs RAM pool, one file per sensor, atomic)
     Pipe (here)   --watch-->      raw readings of the changed sensor (the keys in drivers/<id>/manifest.json)
                   --derive-->     per-sensor derived readings: def derive(raw) -> dict (derivepy.py; manifest default or
                                   data/sensor_prefs.json derived_py), numbers or strings, from THAT sample
-                  --store-->      data/sensord/history.db, raw + derived rows with the sample's own timestamp ts
+                  --buffer-->     RAM write buffer flushed to data/sensord/history.db (WAL mode) every
+                                  ROOMIOT_FLUSH_S (default 10 s), or immediately on read via flush_if_buffered()
+                  --store-->      readings (numeric) + readings_text (RLE change-only strings) + 5m/1h/6h rollups
 
-Cross-sensor formulas (page level) are never stored: the browser computes them at query time
-(static/derive.js, with time alignment and staleness protection).
-
-The old get() script helpers below (default_get, deps, graph, ...) only remain for the legacy
-output definitions in sensors/*.json (IR LED, RF 433); real sensors no longer use them.
+Cross-sensor dashboard computed metrics (def compute(sensors)) are materialized in
+computed_readings / computed_text with rollups (and fall back to reactive query-time evaluation
+when unmaterialized).
 """
-import ast
 import atexit
 import json
 import os
 import sqlite3
-import db as _db
-import alerts as _alerts
-import events as _events
 import threading
 import time
 import weakref
 
+import alerts as _alerts
+import db as _db
 import drivers
-import sensorbox
+import events as _events
 import rollups
 import sensorbuild
 
-DEFAULT_GET = 'def get():\n    return ctx["%s"]["%s"]\n'
-FEELS_GET = ('def get():\n    # computed here from the two numbers acquire() stored\n'
-             '    return rnd(apparent_temp(ctx["%s"]["temp"], ctx["%s"]["hum"]), 1)\n')
 HISTORY_DAYS = rollups.HISTORY_DAYS
 HISTORY_FLUSH_S = float(os.environ.get("ROOMIOT_FLUSH_S", "10"))
 SNAPSHOT_S = 900
 
-
-class PipeError(ValueError):
-    pass
-
-
-def default_get(sid, key):
-    if sid in ("aht20", "aht21") and key == "feels_like":
-        return FEELS_GET % (sid, sid)
-    return DEFAULT_GET % (sid, key)
+_ACTIVE_LOCK = threading.Lock()
+_ACTIVE_PIPE = None
 
 
-def deps(src):
-    """(sensors read through ctx["…"], readings read through value("…")) of a get() script."""
+def register_active_pipe(pipe):
+    """Register (or clear with None) the process-wide active Pipe instance."""
+    global _ACTIVE_PIPE
+    with _ACTIVE_LOCK:
+        _ACTIVE_PIPE = pipe
+
+
+def active_pipe():
+    """Return the active Pipe instance, or None if not running."""
+    with _ACTIVE_LOCK:
+        return _ACTIVE_PIPE
+
+
+def flush_if_buffered(db_path=None):
+    """Flush RAM-buffered rows from the active Pipe before a history.db read.
+
+    Thread-safe and non-blocking when the buffer is empty. If db_path is given
+    and differs from the active Pipe's history_path, this is a no-op.
+    """
+    p = active_pipe()
+    if p is None:
+        return 0
+    if db_path is not None:
+        try:
+            if os.path.abspath(db_path) != os.path.abspath(p.history_path):
+                return 0
+        except Exception:  # noqa: BLE001
+            return 0
+    if not p.has_buffered() and not p.is_flushing():
+        return 0
     try:
-        tree = ast.parse(src or "")
-    except SyntaxError:
-        return set(), set()
-    sens, refs = set(), set()
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and n.value.id == "ctx":
-            sl = n.slice
-            if isinstance(sl, ast.Constant) and isinstance(sl.value, str):
-                sens.add(sl.value)
-            else:
-                raise PipeError("ctx[…] needs a literal sensor id, e.g. ctx[\"dht11\"]")
-        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "value":
-            if n.args and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str):
-                refs.add(n.args[0].value)
-            else:
-                raise PipeError("value() needs a literal name, e.g. value(\"dht11.temp\")")
-    return sens, refs
-
-
-def graph(defs):
-    """{ "sensor.key": {sensor, key, src, sensors, refs} } for every reading of every sensor definition."""
-    g = {}
-    for d in defs:
-        if d.get("kind") != "sensor":
-            continue
-        for v in d.get("values") or []:
-            src = v.get("get") or default_get(d["id"], v["key"])
-            s, r = deps(src)
-            g["%s.%s" % (d["id"], v["key"])] = {"sensor": d["id"], "key": v["key"], "src": src, "sensors": s, "refs": r}
-    return g
-
-
-def order(g):
-    """Readings in dependency order (value() targets first). Raises PipeError on a cycle or unknown reading."""
-    out, state = [], {}
-
-    def visit(n, path):
-        if state.get(n) == 2:
-            return
-        if state.get(n) == 1:
-            i = path.index(n)
-            raise PipeError("get() cycle: " + " → ".join(path[i:] + [n]))
-        if n not in g:
-            raise PipeError("value(%r): no such reading (in %s)" % (n, path[-1] if path else "?"))
-        state[n] = 1
-        for r in sorted(g[n]["refs"]):
-            visit(r, path + [n])
-        state[n] = 2
-        out.append(n)
-    for n in sorted(g):
-        visit(n, [])
-    return out
-
-
-def check_defs(defs):
-    """Save-time check: every get() parses as a get, and the value() graph has no cycle."""
-    g = graph(defs)
-    order(g)
-    return g
-
-
-def affected(g, changed):
-    """Readings whose get() (directly or through value()) reads one of the changed sensors."""
-    hit = {n for n, x in g.items() if x["sensors"] & set(changed)}
-    grew = True
-    while grew:
-        grew = False
-        for n, x in g.items():
-            if n not in hit and x["refs"] & hit:
-                hit.add(n)
-                grew = True
-    return hit
-
-
-def evaluate(defs, docs, only=None):
-    """Run the get() scripts (all, or `only` + what they need) against ctx docs → {ref: {value, error, ts}}."""
-    g = graph(defs)
-    seq = order(g)
-    if only is not None:
-        need = set(only)
-        stack = list(need)
-        while stack:
-            for r in g[stack.pop()]["refs"]:
-                if r not in need:
-                    need.add(r)
-                    stack.append(r)
-        seq = [n for n in seq if n in need]
-    ctx = {sid: dict(doc.get("values") or {}) for sid, doc in docs.items()}
-    r = sensorbox.run_gets([(n, g[n]["src"]) for n in seq], ctx)
-    if not r.get("ok"):
-        e = r.get("error") or {}
-        return {n: {"value": None, "error": e.get("message"), "line": e.get("line")} for n in seq}
-    res = r.get("results") or {}
-    for n in seq:          # dependency order: a value() source's ts is known before its users
-        ts = [docs[s].get("ts") for s in g[n]["sensors"] if s in docs] + \
-             [res[r].get("ts") for r in g[n]["refs"] if r in res and res[r].get("ts")]
-        res.setdefault(n, {"value": None, "error": "not computed"})["ts"] = max(ts) if ts else None
-    return res
+        return p.flush(force=True)
+    except Exception:  # noqa: BLE001
+        return 0
 
 
 # ------------------------------------------------------------------ ctx files
@@ -217,14 +138,16 @@ def _ensure_tables(db):
 
 
 class Pipe:
-    """Background watcher: polls the ctx dir (mtime) once a second and recomputes affected readings."""
+    """Background watcher: polls the ctx dir (mtime) once a second and stores raw + derived readings."""
 
-    def __init__(self, load_defs, interval=1.0, history_path=None, flush_interval=None):
+    def __init__(self, load_defs=None, interval=1.0, history_path=None, flush_interval=None):
         self.load_defs = load_defs
         self.interval = interval
         self.lock = threading.Lock()
         self.docs, self.mtimes, self.cache = {}, {}, {}
         self.errors = 0
+        self.flushes = 0
+        self.flush_errors = 0
         self.last_snapshot = 0
         self.history_path = history_path or os.path.join(sensorbuild._data(), "history.db")
         if flush_interval is None:
@@ -232,6 +155,8 @@ class Pipe:
         else:
             self.flush_interval = float(flush_interval)
         self._buf_lock = threading.Lock()
+        self._flush_lock = threading.Lock()
+        self._flushing = False
         self._buf_num = []
         self._buf_txt = []
         self._buf_sensors = set()
@@ -241,13 +166,22 @@ class Pipe:
         self.thread = None
         self.runs = 0
 
+    def has_buffered(self):
+        with self._buf_lock:
+            return bool(self._buf_num or self._buf_txt)
+
+    def is_flushing(self):
+        return self._flushing
+
     def start(self):
+        register_active_pipe(self)
         if not self.thread:
             self._stop_event.clear()
             rollups.ensure_backfill_async(self.history_path)
             if not self._atexit_registered:
                 self._atexit_registered = True
                 wref = weakref.ref(self)
+
                 def _flush_on_exit():
                     inst = wref()
                     if inst is not None:
@@ -255,6 +189,7 @@ class Pipe:
                             inst.flush(force=True)
                         except Exception:  # noqa: BLE001
                             pass
+
                 atexit.register(_flush_on_exit)
             self.thread = threading.Thread(target=self._loop, name="sensor-pipe", daemon=True)
             self.thread.start()
@@ -266,7 +201,11 @@ class Pipe:
         if t is not None and t.is_alive() and t is not threading.current_thread():
             t.join(timeout=5.0)
         self.thread = None
-        return self.flush(force=True)
+        try:
+            return self.flush(force=True)
+        finally:
+            if active_pipe() is self:
+                register_active_pipe(None)
 
     def _loop(self):
         while not self._stop_event.is_set():
@@ -324,7 +263,8 @@ class Pipe:
                 buffered = len(self._buf_num) + len(self._buf_txt)
             return {"docs": {k: {x: v.get(x) for x in ("ts", "status", "seq", "error", "values")} for k, v in self.docs.items()},
                     "readings": len(self.cache), "runs": self.runs, "errors": self.errors,
-                    "buffered_rows": buffered, "flush_interval_s": self.flush_interval,
+                    "buffered_rows": buffered, "flushes": self.flushes, "flush_errors": self.flush_errors,
+                    "flush_interval_s": self.flush_interval,
                     "ctx_dir": sensorbuild.ctx_dir()}
 
     # dev-only history, separate from production's readings.db
@@ -359,36 +299,43 @@ class Pipe:
 
     def flush(self, force=True):
         """Write all RAM-buffered rows to history.db in one transaction and publish an SSE sample event."""
-        with self._buf_lock:
-            if not self._buf_num and not self._buf_txt:
-                self._last_flush = time.monotonic()
-                return 0
-            if not force and self.flush_interval > 0 and (time.monotonic() - self._last_flush) < self.flush_interval:
-                return 0
-            rows = self._buf_num
-            trows = self._buf_txt
-            sensors = sorted(self._buf_sensors)
-            self._buf_num = []
-            self._buf_txt = []
-            self._buf_sensors = set()
-            self._last_flush = time.monotonic()
-        os.makedirs(os.path.dirname(self.history_path) or ".", exist_ok=True)
-        try:
-            with _db.open_rw(self.history_path, timeout=5) as db:
-                _ensure_tables(db)
-                if rows:
-                    db.executemany("INSERT OR REPLACE INTO readings VALUES (?, ?, ?)", rows)
-                if trows:
-                    rollups.insert_rle_text_rows(db, "readings_text", trows)
-                rollups.on_new_samples(db, rows, trows)
-                if self.runs % 500 == 1:
-                    rollups.prune_old(db, days=HISTORY_DAYS)
-        except Exception:
-            with self._buf_lock:
-                self._buf_num = rows + self._buf_num
-                self._buf_txt = trows + self._buf_txt
-                self._buf_sensors.update(sensors)
-            raise
+        with self._flush_lock:
+            self._flushing = True
+            try:
+                with self._buf_lock:
+                    if not self._buf_num and not self._buf_txt:
+                        self._last_flush = time.monotonic()
+                        return 0
+                    if not force and self.flush_interval > 0 and (time.monotonic() - self._last_flush) < self.flush_interval:
+                        return 0
+                    rows = self._buf_num
+                    trows = self._buf_txt
+                    sensors = sorted(self._buf_sensors)
+                    self._buf_num = []
+                    self._buf_txt = []
+                    self._buf_sensors = set()
+                    self._last_flush = time.monotonic()
+                os.makedirs(os.path.dirname(self.history_path) or ".", exist_ok=True)
+                try:
+                    with _db.open_rw(self.history_path, timeout=5) as db:
+                        _ensure_tables(db)
+                        if rows:
+                            db.executemany("INSERT OR REPLACE INTO readings VALUES (?, ?, ?)", rows)
+                        if trows:
+                            rollups.insert_rle_text_rows(db, "readings_text", trows)
+                        rollups.on_new_samples(db, rows, trows)
+                        if self.runs % 500 == 1:
+                            rollups.prune_old(db, days=HISTORY_DAYS)
+                    self.flushes += 1
+                except Exception:
+                    self.flush_errors += 1
+                    with self._buf_lock:
+                        self._buf_num = rows + self._buf_num
+                        self._buf_txt = trows + self._buf_txt
+                        self._buf_sensors.update(sensors)
+                    raise
+            finally:
+                self._flushing = False
         try:
             ts_list = [r[0] for r in rows] + [r[0] for r in trows]
             _events.BUS.publish("sample", {
@@ -402,9 +349,7 @@ class Pipe:
 
     def history(self, ref, frm, to, limit=20000):
         """[(ts, value)] of one reading; value is a str for text readings (readings_text)."""
-        with self._buf_lock:
-            has_buf = bool(self._buf_num or self._buf_txt)
-        if has_buf:
+        if self.has_buffered() or self.is_flushing():
             self.flush(force=True)
         if not os.path.exists(self.history_path):
             return []

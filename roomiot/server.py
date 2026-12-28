@@ -68,13 +68,8 @@ except Exception as e:  # noqa: BLE001
     CTL_ERR = e
     ctl_api = ctl_sched = ctl_store = None
 
-try:
-    import sensordefs as _sdefs
-    SDEFS_OK = True
-except Exception as _e:  # noqa: BLE001
-    _sdefs = None
-    SDEFS_OK = False
-    sys.stderr.write("sensor definitions unavailable: %r\n" % (_e,))
+import metrics as _metrics
+import sdnotify as _sdnotify
 
 try:
     import devreg as _devreg
@@ -318,6 +313,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/hub/"):
             return self._hub()
         rel = self.path.split("?", 1)[0]
+        if rel == "/metrics":
+            return self._send(200, _metrics.render_metrics(), "text/plain; version=0.0.4; charset=utf-8")
         if rel in ("", "/"):
             rel = "/home.html"
         if rel in ("/settings.html", "/overview.html"):   # t141u: Overview removed; redirect to Home
@@ -440,89 +437,6 @@ class H(http.server.BaseHTTPRequestHandler):
     def _j(self, code, obj, extra=None):
         return self._send(code, json.dumps(obj, ensure_ascii=False), extra=extra)
 
-    def _sensors(self, path):
-        """t59u /hub/sensors* (8081 only)."""
-        S = _sdefs
-        u = urllib.parse.urlparse(self.path)
-        q = urllib.parse.parse_qs(u.query)
-        qv = lambda k, d=None: (q.get(k) or [d])[0]  # noqa: E731
-        parts = path.split("/")[3:]          # after /hub/sensors
-        m = self.command
-        try:
-            tz = int(float(qv("tz", "0")))
-            tz = max(-840, min(840, tz))
-        except ValueError:
-            tz = 0
-        try:
-            if not parts:
-                if m in ("GET", "HEAD"):
-                    return self._j(200, S.payload())
-                if m == "POST":
-                    return self._j(410, GONE)
-                return self._j(405, {"ok": False, "error": "GET"})
-            head = parts[0]
-            # t92u: no more sensor definitions written from the browser (templates, script check / test
-            # read, import, create): a sensor is a driver folder (drivers/<id>/manifest.json + C plugin)
-            if head in ("templates", "check", "test", "import", "conflicts") or (len(parts) == 2 and parts[1] == "archive"):
-                return self._j(410, GONE)
-            if head == "export" and len(parts) == 1 and m in ("GET", "HEAD"):
-                b = S.export_bundle(S.load_all()["defs"])
-                name = "roomiot-sensors-%s.json" % time.strftime("%Y%m%d", time.gmtime())
-                return self._send(200, json.dumps(b, ensure_ascii=False, indent=2), "application/json; charset=utf-8",
-                                  {"Content-Disposition": 'attachment; filename="%s"' % name})
-            if head == "pinmap" and len(parts) == 1 and m in ("GET", "HEAD"):
-                return self._j(200, S.pinmap())
-            if head == "values" and len(parts) == 1 and m in ("GET", "HEAD"):
-                defs = S.load_all()["defs"]
-                return self._j(200, {"ok": True, "now": int(time.time()), "tz": tz, "values": S.values_now(defs, tz)})
-            did = head
-            if not S.ID_RE.match(did):
-                return self._j(404, {"ok": False, "error": "not found"})
-            if len(parts) == 1:
-                if m in ("GET", "HEAD"):
-                    d = S.get(did)
-                    if not d:
-                        return self._j(404, {"ok": False, "error": "no definition '%s'" % did})
-                    allc = S.conflicts(S.load_all()["defs"])
-                    return self._j(200, {"ok": True, "def": d, "conflicts": [c for c in allc if did in c["defs"]]})
-                if m == "PUT":
-                    doc = self._body(64 * 1024)
-                    if not isinstance(doc, dict) or doc.get("id") != did:
-                        return self._j(400, {"ok": False, "error": "id in the body must be '%s'" % did, "field": "id"})
-                    clean, confl = S.save(doc)
-                    return self._j(200, {"ok": True, "def": clean, "conflicts": confl})
-                return self._j(405, {"ok": False, "error": "GET or PUT"})
-            if len(parts) in (2, 3) and parts[1] == "readings" and m in ("GET", "HEAD"):
-                if not S.get(did):
-                    return self._j(404, {"ok": False, "error": "no definition '%s'" % did})
-                return self._j(200, S.reading_api(did, parts[2] if len(parts) == 3 else None, tz))
-            sub = parts[1] if len(parts) == 2 else None
-            if sub == "export" and m in ("GET", "HEAD"):
-                d = S.get(did)
-                if not d:
-                    return self._j(404, {"ok": False, "error": "no definition '%s'" % did})
-                return self._send(200, json.dumps(S.export_one(d), ensure_ascii=False, indent=2), "application/json; charset=utf-8",
-                                  {"Content-Disposition": 'attachment; filename="%s.json"' % did})
-            if sub == "series" and m in ("GET", "HEAD"):
-                d = S.get(did)
-                if not d:
-                    return self._j(404, {"ok": False, "error": "no definition '%s'" % did})
-                if d["mode"] not in ("simulated", "real"):
-                    return self._j(400, {"ok": False, "error": "series is only for simulated or real definitions (%s is %s)" % (did, d["mode"])})
-                now = int(time.time())
-                frm = int(float(qv("from", str(now - 86400))))
-                to = min(int(float(qv("to", str(now)))), now + 86400)
-                step = int(float(qv("step", str(d["sampling"]["interval_s"]))))
-                step = max(d["sampling"]["min_s"], min(step, 86400))
-                keys, rows = S.series(d, frm, to, step, tz)
-                return self._j(200, {"ok": True, "id": did, "keys": keys, "step": step, "tz": tz, "rows": rows,
-                                     "simulated": d["mode"] == "simulated", "source": "sensord" if d["mode"] == "real" else "script",
-                                     "model": d["model"]})
-            return self._j(404 if m in ("GET", "HEAD") else 405, {"ok": False, "error": "not found"})
-        except S.DefError as e:
-            return self._j(400, e.as_dict())
-        except ValueError as e:
-            return self._j(400, {"ok": False, "error": str(e)[:300]})
 
     def _hub(self):
         path0 = urllib.parse.urlparse(self.path).path.rstrip("/")
@@ -601,19 +515,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 return driverapi.handle(self, path0, self.command)
             except Exception as e:  # noqa: BLE001
                 return self._send(500, json.dumps({"ok": False, "error": str(e)[:300]}))
-        # t65u: sensord, sensor_ctx and the C editor (dev only)
-        if SDEFS_OK and (path0 == "/hub/sensord" or path0.startswith("/hub/sensord/") or path0 == "/hub/ctx"
-                         or path0.startswith("/hub/ctx/") or re.match(r"^/hub/sensors/[^/]+/(build|driver)(/|$)", path0)):
+        # sensord & sensor_ctx routes
+        if path0 == "/hub/sensord" or path0.startswith("/hub/sensord/") or path0 == "/hub/ctx" or path0.startswith("/hub/ctx/"):
             import sensordapi
             if sensordapi.handle(self, path0, self.command) is not False:
                 return
-        if path0 == "/hub/sensors" or path0.startswith("/hub/sensors/"):
-            if not SDEFS_OK:
-                return self._send(503, json.dumps({"ok": False, "error": "sensor definitions unavailable"}))
-            try:
-                return self._sensors(path0)
-            except Exception as e:  # noqa: BLE001
-                return self._send(500, json.dumps({"ok": False, "error": str(e)[:300]}))
         if not HUB_OK:
             return self._send(503, json.dumps({"ok": False, "error": "hub unavailable"}))
         path = urllib.parse.urlparse(self.path).path.rstrip("/")
@@ -708,7 +614,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         if self.path.startswith("/ctl/"):
             return self._ctl()
-        if self.path.startswith(("/hub/sensors", "/hub/sensord", "/hub/drivers", "/hub/pages", "/hub/detectors", "/hub/recompute", "/hub/alerts")):
+        if self.path.startswith(("/hub/sensord", "/hub/drivers", "/hub/pages", "/hub/detectors", "/hub/recompute", "/hub/alerts")):
             return self._hub()
         self.send_error(405, "read-only dev proxy")
 
@@ -789,9 +695,7 @@ def _real_series(frm, to):
         return []
 
 
-if SDEFS_OK:
-    _sdefs.REAL_LATEST = _real_latest
-    _sdefs.REAL_SERIES = _real_series
+
 
 
 if __name__ == "__main__":
@@ -805,33 +709,14 @@ if __name__ == "__main__":
             sys.stderr.write("ir-ctl scheduler disabled (CTL_NOSCHED=1)\n")
     else:
         sys.stderr.write("ir-ctl failed to load: %r\n" % (CTL_ERR,))
-    if SDEFS_OK and os.environ.get("SENSORS_NOWARM") != "1":
-        def _sensors_warm():
+    if os.environ.get("SENSORS_NOWARM") != "1":
+        def _sensord_boot():
             try:
-                made = _sdefs.migrate()
-                if made:
-                    sys.stderr.write("sensor definitions written: %s\n" % ", ".join(made))
-                ren = _sdefs.migrate_english()
-                per = _sdefs.migrate_readings()
-                try:                                   # t65u: sensord pipeline (falls back cleanly if it fails)
-                    import sensordapi
-                    sensordapi.boot(lambda m: sys.stderr.write(m + "\n"))
-                except Exception as e:  # noqa: BLE001
-                    sys.stderr.write("sensord pipeline not started: %r\n" % (e,))
-                if per:
-                    sys.stderr.write("sensor definitions: per-reading scripts added (old copies: <id>.json.pre-t61u): %s\n" % ", ".join(per))
-                if ren:
-                    sys.stderr.write("sensor definitions renamed to English (old copies: <id>.json.pre-t60u): %s\n" % ", ".join(ren))
-                now = int(time.time())
-                tz = int(os.environ.get("SENSORS_WARM_TZ", "480"))   # owner's zone (Asia/Taipei)
-                for d in _sdefs.load_all()["defs"]:
-                    if d["mode"] == "simulated" and d["kind"] == "sensor":   # (real ones have no warm-up)
-                        st = d["sampling"]["interval_s"]
-                        _sdefs.series(d, now - 8 * 86400 - 3600, now, st, tz)
-                sys.stderr.write("sensor sim cache warm (%d s)\n" % (time.time() - now))
+                import sensordapi
+                sensordapi.boot(lambda m: sys.stderr.write(m + "\n"))
             except Exception as e:  # noqa: BLE001
-                sys.stderr.write("sensor warm failed: %r\n" % (e,))
-        threading.Thread(target=_sensors_warm, daemon=True).start()
+                sys.stderr.write("sensord pipeline not started: %r\n" % (e,))
+        threading.Thread(target=_sensord_boot, daemon=True).start()
     if AC_LOCAL is not None:
         def _warm():
             # t88u: AC detection reads this server's own /api/history, so the first try (started before
@@ -879,9 +764,14 @@ if __name__ == "__main__":
         except Exception:
             pass
 
+    _sd_stop = threading.Event()
+    _sdnotify.notify("READY=1")
+    _sdnotify.start_watchdog(_sd_stop)
     try:
         httpd.serve_forever()
     finally:
+        _sd_stop.set()
+        _sdnotify.notify("STOPPING=1")
         _events.BUS.close_all()
         try:
             import sensordapi

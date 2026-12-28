@@ -5,9 +5,10 @@ Storage: data/pages.json (atomic write + .bak).
 Metric tiers:
   - raw:      direct sensor reading stored in history.db (updates on sensor interval)
   - derived:  per-sensor derived field from sensor's derive(raw) (numeric or text)
-  - computed: page-level expression across 1+ sensors, evaluated reactively at query time
-              whenever ANY referenced sensor updates, with staleness protection:
-              max_skew = max(180 s, 2 * largest_interval). Never stored in history.db.
+  - computed: page-level expression across 1+ sensors, materialized in history.db
+              (computed_readings / computed_text + 5m/1h/6h rollups) with staleness protection:
+              max_skew = max(180 s, 2 * largest_interval), falling back to reactive query-time
+              evaluation when unmaterialized.
 """
 import copy
 import csv

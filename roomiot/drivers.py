@@ -740,6 +740,20 @@ def c_part(eff):
             "startup": st, "acquire": aq, "libs": d.get("libs") or "", "enabled": eff["enabled"], "align": bool(d.get("align"))}
 
 
+DEVICE_SENSOR = {"temp": "aht20", "light": "bh1750", "air": "ens160", "ac": "ir-led", "rf433": "rf433"}
+
+
+def all_defs():
+    """All configured sensor instances in the legacy-compatible definition shape."""
+    return [to_def(e) for e in effective_all()]
+
+
+def get_def(sid):
+    """Single sensor instance in definition shape, or None."""
+    e = effective(sid)
+    return to_def(e) if e is not None else None
+
+
 def to_def(eff):
     """Effective config → the definition shape the rest of the hub (sensordefs, localapi, devreg, pages) reads."""
     m = eff["manifest"]

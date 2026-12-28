@@ -20,7 +20,6 @@ import drivers as D
 import driverapi
 import hardware as H
 import sensorbuild as SB
-import sensordefs as S
 
 
 def env_of(pid):

@@ -205,8 +205,8 @@ def temp_status(svc, now=None, current=None, err=None):
 def sensor_status(did, now=None):
     """t79u: working / starting / disconnected for a real sensor fed by sensord (its sensor_ctx doc)."""
     now = now or time.time()
-    import sensordefs as S
-    p = S.PIPE
+    import sensorpipe
+    p = sensorpipe.active_pipe()
     up = max(0, int(now - _START))
     if p is None:
         return {"status": "starting" if up < STARTING_S else "disconnected",
@@ -234,7 +234,7 @@ def layout_sensors(d, defs=None):
     """Sensor definition ids a user page reads: '<id>.<key>' values name their definition, the plain keys the
     built-in devices' sensors (temp / hum / feels_like -> the room sensor ...)."""
     import devreg
-    import sensordefs_builtin as B
+    import drivers as _drv
     L = d.get("layout") or {}
     keys = list(L.get("values") or [])
     for x in L.get("derived") or []:
@@ -244,17 +244,16 @@ def layout_sensors(d, defs=None):
     for k in keys:
         if k.startswith("="):
             continue
-        sid = k.split(".", 1)[0] if "." in k else (B.DEVICE_SENSOR.get(devreg.VALUES.get(k, {}).get("src")) or None)
+        sid = k.split(".", 1)[0] if "." in k else (_drv.DEVICE_SENSOR.get(devreg.VALUES.get(k, {}).get("src")) or None)
         if sid and sid not in out:
             out.append(sid)
     return out
 
 
 def sensors_status(now=None):
-    """t88u: {definition id: status} for every real sensor definition (Home lists them all)."""
-    import sensordefs as S
-    return {d["id"]: sensor_status(d["id"], now) for d in S.load_all()["defs"]
-            if d.get("kind") == "sensor" and d.get("mode") == "real"}
+    """t88u: {definition id: status} for every configured sensor instance (Home lists them all)."""
+    import drivers
+    return {e["id"]: sensor_status(e["id"], now) for e in drivers.effective_all()}
 
 
 def device_status(registry, sysinfo, ctl_state=None, now=None):
@@ -263,13 +262,13 @@ def device_status(registry, sysinfo, ctl_state=None, now=None):
     for d in registry["devices"]:
         kind = d["source"]["kind"]
         if kind == "real":
-            import sensordefs_builtin as B
+            import drivers as _drv
             if d["type"] == "custom":                     # t88u: a user page is as healthy as the sensors it reads
-                sts = [sensor_status(sid, now) for sid in layout_sensors(d)] or [sensor_status(B.DEVICE_SENSOR["temp"], now)]
+                sts = [sensor_status(sid, now) for sid in layout_sensors(d)] or [sensor_status(_drv.DEVICE_SENSOR["temp"], now)]
                 x = next((s for s in sts if s["status"] != "working"), sts[0])
                 res[d["id"]] = dict(x, sensors=layout_sensors(d))
                 continue
-            did = d.get("sensor") or B.DEVICE_SENSOR.get(d["id"]) or d["id"]
+            did = d.get("sensor") or _drv.DEVICE_SENSOR.get(d["id"]) or d["id"]
             x = sensor_status(did, now)
             if d["type"] == "temp_hum":
                 try:

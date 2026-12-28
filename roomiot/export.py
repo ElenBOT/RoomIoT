@@ -154,6 +154,8 @@ def _export_page_matrix(page, frm, to, keys, db_path=None, align="raw"):
     unmat_computed = []
     first_ts = None
 
+    import sensorpipe as _sp
+    _sp.flush_if_buffered(dbp)
     if os.path.isfile(dbp):
         with _db.open_ro(dbp, timeout=5.0) as conn:
             for k in keys:
@@ -409,6 +411,8 @@ def _sensor_export_rows(eff, frm, to, keys=None, db_path=None, align="raw"):
         sel = all_meta
     num_cols = {}
     rle_cols = {}
+    import sensorpipe as _sp
+    _sp.flush_if_buffered(dbp)
     if os.path.isfile(dbp) and sel:
         with _db.open_ro(dbp, timeout=5.0) as conn:
             for m in sel:

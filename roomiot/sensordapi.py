@@ -19,8 +19,9 @@ import os
 import time
 import urllib.parse
 
+import drivers
+import paths
 import sensorbuild as SB
-import sensordefs as S
 
 PIPE = None
 REMOVED_BUILD = True     # t92u: no compile / activate / rollback from the browser
@@ -28,7 +29,7 @@ DRIVERS = {"aht20": ["aht20", "hih6130"], "aht21": ["aht20", "hih6130"], "bh1750
 
 
 def _defs():
-    return S.load_all()["defs"]
+    return drivers.all_defs()
 
 
 def proxied(handler):
@@ -142,32 +143,13 @@ def handle(h, path, m):
             if sub == "start":
                 SB.write_conf(_defs())
                 return h._j(200, SB.sensord_start())
-            if sub in ("acquire", "rerun") and len(parts) == 3 and S.ID_RE.match(parts[2]):
+            if sub in ("acquire", "rerun") and len(parts) == 3 and drivers.INSTANCE_RE.match(parts[2]):
                 return h._j(200, SB.sensord_cmd("%s %s" % (sub, parts[2])))
-            if sub == "period" and len(parts) == 3 and S.ID_RE.match(parts[2]):
+            if sub == "period" and len(parts) == 3 and drivers.INSTANCE_RE.match(parts[2]):
                 body = h._body(4096)
                 return h._j(200, SB.sensord_cmd("period %s %d" % (parts[2], int(body.get("ms", 0)))))
             return h._j(404, {"ok": False, "error": "not found"})
-        # /hub/sensors/<id>/build… and /driver
-        did = parts[1]
-        sub = parts[2]
-        if S.get(did) is None:
-            return h._j(404, {"ok": False, "error": "no definition '%s'" % did})
-        if sub == "driver" and m in ("GET", "HEAD"):
-            return h._j(200, driver_info(did))
-        if sub != "build":
-            return False
-        act = parts[3] if len(parts) > 3 else None
-        if act is None and m in ("GET", "HEAD"):
-            d = S.get(did)
-            return h._j(200, {"ok": True, "c": d.get("c"), "status": SB.build_status(did), "security": SB.SECURITY_NOTE})
-        if m != "POST":
-            return h._j(405, {"ok": False, "error": "POST"})
-        return h._j(410, {"ok": False, "error": "removed in t92u: the C plugin of a sensor is the file named by "
-                          "drivers/%s/manifest.json → driver.plugin_c; edit it on the board and restart room-iot.service "
-                          "(it is compiled when it changed). See docs/driver-guide.md." % did})
-    except S.DefError as e:
-        return h._j(400, e.as_dict())
+        return False
     except (ValueError, KeyError, IndexError) as e:
         return h._j(400, {"ok": False, "error": str(e)[:300]})
 
@@ -177,7 +159,7 @@ def _seed_prefs(log):
     import json
     import drivers
     old = {}
-    for p in sorted(glob.glob(os.path.join(S.DIR, "archive", "pre-t92u", "*.json"))):
+    for p in sorted(glob.glob(os.path.join(paths.ROOT, "sensors", "archive", "pre-t92u", "*.json"))):
         try:
             with open(p, encoding="utf-8") as f:
                 d = json.load(f)
@@ -247,7 +229,6 @@ def boot(log):
     build_drivers(log)
     SB.write_conf(_defs())
     PIPE = sensorpipe.Pipe(_defs)
-    S.PIPE = PIPE
     PIPE.start()
     if os.environ.get("SENSORD_AUTOSTART", "1") == "1":
         r = SB.sensord_start()

@@ -294,6 +294,8 @@ def query_page_data(page, frm=None, to=None, max_pts=1000, db_path=None, downsam
     fallback_num_refs = set()
     fallback_txt_refs = set()
 
+    import sensorpipe as _sp
+    _sp.flush_if_buffered(dbp)
     if os.path.isfile(dbp):
         with _db.open_ro(dbp, timeout=5.0) as conn:
             all_refs = list(needed_num_refs | needed_txt_refs)
@@ -562,6 +564,8 @@ def storage_stats(db_path=None):
         out["retention_days"] = getattr(sensorpipe, "HISTORY_DAYS", None)
     except Exception:
         pass
+    import sensorpipe as _sp
+    _sp.flush_if_buffered(dbp)
     if not os.path.isfile(dbp):
         return out
     out["db_bytes"] = os.path.getsize(dbp)

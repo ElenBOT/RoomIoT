@@ -15,15 +15,15 @@ import db as _db
 import time
 from dataclasses import asdict
 
-import sensordefs as S
-import sensordefs_builtin as B
+import drivers
+import sensorpipe
 
 try:
     import ac_detect as _det
 except Exception:  # noqa: BLE001
     _det = None
 
-TEMP_SENSOR = B.DEVICE_SENSOR.get("temp", "aht20")
+TEMP_SENSOR = drivers.DEVICE_SENSOR.get("temp", "aht20")
 
 
 def _refs():
@@ -31,12 +31,16 @@ def _refs():
 
 
 def _db_path():
-    return S.PIPE.history_path if S.PIPE is not None else None
+    p = sensorpipe.active_pipe()
+    return p.history_path if p is not None else None
 
 
 def _q(sql, args=()):
     p = _db_path()
-    if not p or not os.path.exists(p):
+    if not p:
+        return []
+    sensorpipe.flush_if_buffered(p)
+    if not os.path.exists(p):
         return []
     with _db.open_ro(p, timeout=5) as db:
         return db.execute(sql, args).fetchall()
@@ -44,8 +48,8 @@ def _q(sql, args=()):
 
 def _interval():
     try:
-        d = S.get(TEMP_SENSOR)
-        return int(d["sampling"]["interval_s"]) if d else 60
+        e = drivers.effective(TEMP_SENSOR)
+        return int(e["sampling"]["interval_s"]) if e else 60
     except Exception:  # noqa: BLE001
         return 60
 
@@ -71,8 +75,15 @@ def get_config():
 
 
 def current():
-    d = S.get(TEMP_SENSOR)
-    live = S._from_pipe(d) if d else {}
+    e = drivers.effective(TEMP_SENSOR)
+    p = sensorpipe.active_pipe()
+    live = {}
+    if e and p is not None:
+        period = int(e["sampling"]["interval_s"])
+        for k in ("temp", "hum"):
+            val, info = p.value("%s.%s" % (TEMP_SENSOR, k), period)
+            if info is not None:
+                live[k] = (val, info)
     now = int(time.time())
     r, err = None, None
     if live.get("temp") and live.get("hum") and live["temp"][0] is not None and live["hum"][0] is not None:

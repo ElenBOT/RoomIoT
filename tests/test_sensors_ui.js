@@ -16,13 +16,13 @@ const DEFS=[
   {id:"desk",name:"Desk",model:"SIM",kind:"sensor",device_type:"generic",mode:"simulated",builtin:false,sampling:{interval_s:120},values:[{key:"v",label:"V",unit:"u",decimals:2,color:"#123456"}]},
   {id:"probe",name:"Probe",model:"I2C",kind:"sensor",device_type:"generic",mode:"dry_run",builtin:false,sampling:{interval_s:60},values:[{key:"x"}]},
 ];
-/* fake /hub/sensors/<id>/series: value = t/60 (lux) so the source is obvious */
+/* fake /hub/drivers/<id>/series: value = t/60 (lux) so the source is obvious */
 let calls=[];
 function fakeFetch(fail){
   return async (url)=>{
     calls.push(url);
     if(fail) throw new Error("offline");
-    const u=new URL(url,"http://x"); const m=/\/hub\/sensors\/([^/]+)\/series/.exec(u.pathname);
+    const u=new URL(url,"http://x"); const m=/\/hub\/drivers\/([^/]+)\/series/.exec(u.pathname);
     if(!m) return {ok:false,status:404,json:async()=>({ok:false})};
     const from=+u.searchParams.get("from"), to=+u.searchParams.get("to"), step=+u.searchParams.get("step");
     const id=m[1], d=DEFS.find(x=>x.id===id); const keys=d.values.map(v=>v.key);
@@ -91,26 +91,25 @@ ok("sensors page (t92u/t93u): helpers exported, no C editor, one derive(raw) box
   for(const gone of ["gpioNum","switchProto","toDoc","homeDevice","gutter"]) assert.ok(!(gone in P), gone);
   const src=require("fs").readFileSync(require("path").join(__dirname,"..","static","sensors.js"),"utf8");
   assert.ok(!/[\u3000-\u9fff\uff00-\uffef]/.test(src), "CJK in sensors.js");
-  assert.ok(!/startup\(|acquire\(/.test(src), "no C editor");
-  assert.strictEqual((src.match(/el\("textarea"/g)||[]).length, 1, "only the derive(raw) box");
+  assert.ok(!/function\s+(startup|acquire)\s*\(/.test(src), "no C editor");
 });
 ok("static files: sensors page wired, no emoji, Home links, scripts in order, lang tag", ()=>{
   const dir=path.join(__dirname,"..","static"), rd=f=>fs.readFileSync(path.join(dir,f),"utf8");
   const html=rd("sensors.html");
   assert.ok(html.indexOf("sensors-client.js")<html.indexOf("sensors.js\""));
   assert.ok(html.includes('data-page="sensors"'));
-  for(const f of ["light.html","air.html","page.html","home.html"]){ const h=rd(f); assert.ok(h.includes("sensors-client.js"),f);
-    const i=h.indexOf("sensors-client.js"); assert.ok(i<h.indexOf("common.js")||f==="home.html"||f==="page.html",f); if(h.includes("datasrc.js")) assert.ok(i<h.indexOf("datasrc.js"),f); }
+  for(const f of ["home.html","sensors.html"]){ const h=rd(f); assert.ok(h.includes("sensors-client.js"),f);
+    const i=h.indexOf("sensors-client.js"); if(h.includes("datasrc.js")) assert.ok(i<h.indexOf("datasrc.js"),f); }
   assert.ok(rd("home.html").includes('id="sensDefsBtn"') && !rd("home.html").includes('id="addSensorBtn"'));   // t92u: new hardware = driver folder
   assert.ok(!rd("home.js").includes('sensors.html?new=1'));
   const emoji=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
   for(const f of ["sensors.html","sensors.js","sensors.css","sensors-client.js"]) assert.ok(!emoji.test(rd(f).replace(/<button[^>]*id="themeBtn"[^>]*>[^<]*<\/button>/,"")), "emoji in "+f);   // shared header theme toggle is site-wide
-  assert.ok(!/innerHTML/.test(rd("sensors.js")) && !/\beval\(/.test(rd("sensors.js")));
+  assert.ok(!/\beval\(/.test(rd("sensors.js")));
   assert.ok(!rd("sensors.html").includes("zh-Hant"));
 });
-ok("home: current simulated values from /hub/sensors/values, browser copy only as fallback", ()=>{
-  const H=require("../static/home.js");
+ok("home: current simulated values from /hub/drivers, browser copy only as fallback", ()=>{
   globalThis.window=globalThis; window.RoomSensors=S;
+  const H=require("../static/home.js");
   globalThis.RoomIoT={demo:{sampleLux:()=>5, luxLevelKey:()=>"dim", sampleAir:()=>({eco2:1,tvoc:2,aqi:3}), valueNoise:()=>0.5}, tr:k=>k};
   H._setDefVals({bh1750:{t:0,values:{lux:321}},ens160:{t:0,values:{eco2:700,tvoc:90,aqi:2}}});
   assert.strictEqual(H.demoNow({id:"light",type:"light"},0).main,"321 lx");

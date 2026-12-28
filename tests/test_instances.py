@@ -15,7 +15,6 @@ sys.path.insert(0, str(ROOT / "roomiot"))
 import drivers as D
 import driverapi
 import hardware as H
-import sensordefs as S
 
 ORIG = {"aht20", "aht21", "bh1750", "ens160"}
 
@@ -86,7 +85,7 @@ class Instances(unittest.TestCase):
         D.create_instance({"driver_id": "virtual", "id": "Virtual_B"})
         self.assertIn("virtual_a", self.ids())
         self.assertIn("Virtual_B", self.ids())
-        defs = {d["id"]: d for d in S.load_all()["defs"]}
+        defs = {d["id"]: d for d in D.all_defs()}
         self.assertEqual(defs["virtual_a"]["driver_id"], "virtual")
         self.assertFalse(defs["virtual_a"]["enabled"])
         for bad in ({"driver_id": "virtual", "id": "virtual_a"}, {"driver_id": "nope", "id": "x1"},
@@ -170,7 +169,7 @@ class Instances(unittest.TestCase):
         D.create_instance({"driver_id": "bh1750", "id": "bh1750_test"})
         import sensordapi
         sensordapi.build_drivers(print)
-        defs = [d for d in S.load_all()["defs"] if d.get("source") == "driver"]
+        defs = [d for d in D.all_defs() if d.get("source") == "driver"]
         SB.write_conf(defs)
         lines = [l.split() for l in Path(SB.paths()["conf"]).read_text().splitlines() if l and not l.startswith(("#", "@"))]
         by = {l[0]: l[7] for l in lines}

@@ -33,23 +33,19 @@ jobs:
             exit 1
           fi
 
-      - name: Run isolated unit tests
+      - name: Auto-discover and run isolated unit tests
         env:
           CTL_NOSCHED: '1'
         run: |
-          python3 -m unittest \
-            tests/test_ac_detect.py \
-            tests/test_derivepy.py \
-            tests/test_drivers.py \
-            tests/test_english_only.py \
-            tests/test_hardware.py \
-            tests/test_instances.py \
-            tests/test_ir.py \
-            tests/test_mathexpr.py \
-            tests/test_mqtt.py \
-            tests/test_page_framework.py \
-            tests/test_phase1_infra.py \
-            tests/test_phase3_features.py \
-            tests/test_rle_and_export.py \
-            tests/test_rules.py \
-            tests/test_store.py
+          python3 - <<'PY'
+          import glob, re, subprocess, sys
+          live_re = re.compile(r'127\.0\.0\.1:808[01]|localhost:808[01]')
+          files = []
+          for p in sorted(glob.glob("tests/test_*.py")):
+              with open(p, encoding="utf-8", errors="ignore") as f:
+                  if live_re.search(f.read()):
+                      continue
+              files.append(p)
+          print(f"Discovered {len(files)} isolated test files: {', '.join(files)}")
+          sys.exit(subprocess.call([sys.executable, "-m", "unittest", *files]))
+          PY
