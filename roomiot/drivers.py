@@ -25,6 +25,9 @@ import hardware
 from paths import ROOT as HERE  # project root (roomiot/paths.py)
 DIR = os.environ.get("ROOMIOT_DRIVERS", os.path.join(HERE, "drivers"))
 PREFS = os.environ.get("ROOMIOT_PREFS", os.path.join(HERE, "data", "sensor_prefs.json"))
+
+def _prefs_path():
+    return os.environ.get("ROOMIOT_PREFS") or PREFS
 SCHEMA_VERSION = 1
 ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
@@ -192,7 +195,7 @@ def manifest(sid):
 # ------------------------------------------------------------------ preferences
 def load_prefs():
     try:
-        with open(PREFS, encoding="utf-8") as f:
+        with open(_prefs_path(), encoding="utf-8") as f:
             j = json.load(f)
         if isinstance(j, dict) and isinstance(j.get("sensors"), dict):
             return j
@@ -202,23 +205,24 @@ def load_prefs():
 
 
 def _write_prefs(p):
-    os.makedirs(os.path.dirname(PREFS), exist_ok=True)
-    tmp = PREFS + ".tmp"
+    pp = _prefs_path()
+    os.makedirs(os.path.dirname(pp), exist_ok=True)
+    tmp = pp + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(p, f, ensure_ascii=False, indent=2)
         f.write("\n")
-    if os.path.exists(PREFS):
+    if os.path.exists(pp):
         try:
-            os.replace(PREFS, PREFS + ".bak")
+            os.replace(pp, pp + ".bak")
         except OSError:
             pass
-    os.replace(tmp, PREFS)
+    os.replace(tmp, pp)
 
 
 def seed_prefs(old_defs):
     """First start after t92u: keep the names / intervals / enabled flags the user had in sensors/<id>.json."""
     with _lock:
-        if os.path.exists(PREFS):
+        if os.path.exists(_prefs_path()):
             return False
         p = {"schema_version": SCHEMA_VERSION, "sensors": {}}
         ms = manifests()[0]
@@ -928,7 +932,7 @@ HISTORY_REF_TABLES = ("readings", "readings_text", "rollups_5m", "rollups_1h", "
 
 
 def _history_db():
-    return os.path.join(os.path.dirname(os.path.abspath(PREFS)), "sensord", "history.db")
+    return os.path.join(os.path.dirname(os.path.abspath(_prefs_path())), "sensord", "history.db")
 
 
 def _rename_history_refs(old_id, new_id, db_path=None, merge=False):

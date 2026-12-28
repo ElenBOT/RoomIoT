@@ -469,32 +469,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 name = "roomiot-sensors-%s.json" % time.strftime("%Y%m%d", time.gmtime())
                 return self._send(200, json.dumps(b, ensure_ascii=False, indent=2), "application/json; charset=utf-8",
                                   {"Content-Disposition": 'attachment; filename="%s"' % name})
-            if head == "templates" and len(parts) == 2 and m in ("GET", "HEAD"):
-                d = S.template(parts[1])
-                return self._j(200, {"ok": True, "def": d}) if d else self._j(404, {"ok": False, "error": "no such template"})
             if head == "pinmap" and len(parts) == 1 and m in ("GET", "HEAD"):
                 return self._j(200, S.pinmap())
             if head == "values" and len(parts) == 1 and m in ("GET", "HEAD"):
                 defs = S.load_all()["defs"]
                 return self._j(200, {"ok": True, "now": int(time.time()), "tz": tz, "values": S.values_now(defs, tz)})
-            if head == "check" and len(parts) == 1 and m == "POST":
-                doc = self._body(64 * 1024)
-                src = doc.get("script") if isinstance(doc, dict) else None
-                entry = doc.get("entry") if isinstance(doc, dict) and doc.get("entry") in ("read", "get") else "read"
-                errs = _sdefs.sensorbox.check(src, entry)   # t65u: entry "get" for a reading's get()
-                return self._j(200, {"ok": not errs, "errors": errs})
-            if head == "conflicts" and len(parts) == 1 and m == "POST":
-                doc = self._body(64 * 1024)
-                return self._j(200, S.conflicts_for(doc.get("def") if isinstance(doc, dict) and "def" in doc else doc))
-            if head == "test" and len(parts) == 1 and m == "POST":
-                doc = self._body(64 * 1024)
-                d = doc.get("def") if isinstance(doc, dict) and "def" in doc else doc
-                latest, lerr = self._latest() if isinstance(d, dict) and d.get("protocol", {}).get("type") == "gpio-1wire" else (None, None)
-                return self._j(200, S.test_read(d, latest, lerr, tz))
-            if head == "import" and len(parts) == 1 and m == "POST":
-                doc = self._body(256 * 1024)
-                res = S.import_defs(doc, overwrite=qv("overwrite") == "1", dry=qv("dry") == "1")
-                return self._j(200 if res["ok"] else 400, res)
             did = head
             if not S.ID_RE.match(did):
                 return self._j(404, {"ok": False, "error": "not found"})
@@ -538,9 +517,6 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._j(200, {"ok": True, "id": did, "keys": keys, "step": step, "tz": tz, "rows": rows,
                                      "simulated": d["mode"] == "simulated", "source": "sensord" if d["mode"] == "real" else "script",
                                      "model": d["model"]})
-            if sub == "archive" and m == "POST":
-                where = S.archive(did)
-                return self._j(200, {"ok": True, "archived": where})
             return self._j(404 if m in ("GET", "HEAD") else 405, {"ok": False, "error": "not found"})
         except S.DefError as e:
             return self._j(400, e.as_dict())

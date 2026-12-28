@@ -163,35 +163,9 @@ def handle(h, path, m):
             return h._j(200, {"ok": True, "c": d.get("c"), "status": SB.build_status(did), "security": SB.SECURITY_NOTE})
         if m != "POST":
             return h._j(405, {"ok": False, "error": "POST"})
-        if REMOVED_BUILD:
-            return h._j(410, {"ok": False, "error": "removed in t92u: the C plugin of a sensor is the file named by "
-                              "drivers/%s/manifest.json → driver.plugin_c; edit it on the board and restart room-iot.service "
-                              "(it is compiled when it changed). See docs/driver-guide.md." % did})
-        if proxied(h):
-            return h._j(403, {"ok": False, "error": "compile / run is only answered on the dev port directly"})
-        if act is None:
-            body = h._body(128 * 1024)
-            c = {k: body[k] for k in ("source", "template", "startup", "acquire", "libs", "enabled", "align") if k in body}
-            clean = S.set_c(did, c)                      # save first (the editor shows what was compiled)
-            info = SB.compile_c(did, clean["c"])
-            return h._j(200, dict(info, c=clean["c"]))
-        if act == "test":
-            d = S.get(did)
-            return h._j(200, SB.test_run(did, d["sampling"]["interval_s"]))
-        if act == "activate":
-            r = SB.activate(did)
-            if r.get("ok"):
-                r.update(reload_sensord())
-            return h._j(200 if r.get("ok") else 400, r)
-        if act == "rollback":
-            r = SB.rollback(did)
-            if r.get("ok"):
-                old = SB.build_c(did)
-                if old:                                  # the editor shows what runs again
-                    r["c"] = S.set_c(did, {k: v for k, v in old.items() if v is not None})["c"]
-                r.update(reload_sensord())
-            return h._j(200 if r.get("ok") else 400, r)
-        return h._j(404, {"ok": False, "error": "not found"})
+        return h._j(410, {"ok": False, "error": "removed in t92u: the C plugin of a sensor is the file named by "
+                          "drivers/%s/manifest.json → driver.plugin_c; edit it on the board and restart room-iot.service "
+                          "(it is compiled when it changed). See docs/driver-guide.md." % did})
     except S.DefError as e:
         return h._j(400, e.as_dict())
     except (ValueError, KeyError, IndexError) as e:
