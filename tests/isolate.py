@@ -106,6 +106,9 @@ if os.environ.get("ROOMIOT_TEST_GUARD") != "active":
             for attr, val in attrs.items():
                 if hasattr(mod, attr):
                     setattr(mod, attr, val)
+        pm = sys.modules.get("pages")
+        if pm is not None:
+            pm.PAGES_PATH = os.path.join(data, "pages.json")   # rollups reads pages through this
         for modname in ("pages", "page_query"):
             mod = sys.modules.get(modname)
             if mod is None:

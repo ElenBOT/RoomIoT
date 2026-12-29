@@ -118,7 +118,7 @@ class TestT110u(unittest.TestCase):
         self.assertIn('ticks === "right"', pg_js)
 
     def test_4_live_temp_humidity_schema_charts_and_layouts(self):
-        p = pages.get_page("temp-humidity", filepath=ROOT / "data" / "pages.json")
+        p = pages.get_page("temp-humidity", filepath=_iso_os.environ.get("ROOMIOT_TEST_PAGES") or ROOT / "data" / "pages.json")
         self.assertIsNotNone(p)
         charts = {c["id"]: c for c in p["charts"]}
         self.assertEqual(list(charts.keys()), ["temp", "hum", "merged"])
