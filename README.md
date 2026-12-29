@@ -98,3 +98,9 @@ node tests/test_nav.js              # JavaScript tests need node (not installed 
 - The web UI is English only.
 - Everything is served on port 8080.
 - Deleting stored readings through the API is blocked: `POST /api/delete` returns 405 and `GET /api/delete` returns 403.
+
+## License
+
+RoomIoT is licensed under the [Apache License 2.0](LICENSE).
+
+Copyright 2026 ElenBOT

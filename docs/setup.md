@@ -11,7 +11,7 @@ in this guide needs root at run time.
 |---|---|
 | OS / kernel | Armbian_community 26.11.0-trunk.33 (Debian trixie), 6.18.48-current-sunxi, armv7l |
 | RAM / disk | 484 MB RAM, 7.2 GB root (≈19 % used) |
-| network | LAN 192.168.1.100, tailnet 100.64.0.10, name `op0-roomiot.example.ts.net` |
+| network | LAN hostname `roomiot.local`, tailnet name `op0-roomiot.example.ts.net` |
 | user | `op0` (uid 1000), groups incl. `i2c`, `dialout`, `sudo`, `docker` — **not** `gpio` (no such group yet) |
 | `/boot/armbianEnv.txt` | `overlay_prefix=sun8i-h3`, `overlays=usbhost2 usbhost3 i2c0 i2c1` (i2c0 enabled natively; **i2c1 enabled 2026-12-13** for the remote AHT20 — backup of the previous file: `/boot/armbianEnv.txt.pre-i2c1`) |
 | devices | `/dev/i2c-0` (root:i2c 0660), `/dev/gpiochip0`, `/dev/gpiochip1` (root:root **0600** — op0 cannot open them), no IIO devices |

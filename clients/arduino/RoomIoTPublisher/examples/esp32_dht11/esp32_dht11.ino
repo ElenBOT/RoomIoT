@@ -7,7 +7,7 @@
 
 const char* WIFI_SSID = "YOUR_WIFI_SSID";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-const char* MQTT_HOST = "192.168.1.100";  // or "roomiot.local"
+const char* MQTT_HOST = "roomiot.local";  // or the broker IP address
 const uint16_t MQTT_PORT = 1883;
 const char* MQTT_USER = nullptr;          // set both if the broker requires a login
 const char* MQTT_PASSWORD = nullptr;

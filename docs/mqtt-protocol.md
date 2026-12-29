@@ -10,7 +10,7 @@ The sensor instance must be enabled; RoomIoT ignores messages for disabled insta
 | Setting | Value |
 |---|---|
 | Protocol | MQTT 3.1.1 over TCP |
-| Broker | The RoomIoT host, for example `192.168.1.100` or `roomiot.local` |
+| Broker | The RoomIoT host, for example `roomiot.local` or the broker IP address |
 | Port | `1883` by default (plain TCP, no TLS) |
 | QoS | 1 for `<topic>/meta` and `<topic>/availability`; 0 for `<topic>` telemetry |
 | Client ID | Unique per connected client |
