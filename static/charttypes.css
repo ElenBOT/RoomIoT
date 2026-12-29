@@ -1,0 +1,85 @@
+/* Per-plot types: pie and text panels, plus their editor controls */
+.card .ct[hidden]{display:none}
+.panel-body{position:absolute;inset:0;container-type:size;overflow:hidden}
+
+.pie-box{height:100%;display:flex;flex-direction:column;gap:2px;font-size:var(--fs-card,12px)}
+.pie-main{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;gap:16px}
+.pie-fig{position:relative;flex:0 0 auto;width:min(calc(100cqh - 18px),48cqw);aspect-ratio:1}
+.pie-fig svg{display:block;width:100%;height:100%}
+.pie-sl{stroke:var(--panel);stroke-width:.8;transition:opacity .12s}
+.pie-fig.hl .pie-sl:not(.on){opacity:.45}
+.pie-fig text{fill:#fff;font-size:6.2px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:rgba(0,0,0,.25);stroke-width:1.2px}
+.pie-mid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;line-height:1.2}
+.pie-mid b{display:block;font-size:1.35em;font-variant-numeric:tabular-nums}
+.pie-mid span{display:block;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pie-leg{list-style:none;margin:0;padding:0;flex:0 1 auto;min-width:0;max-height:100%;overflow-y:auto;display:grid;grid-template-columns:auto minmax(0,auto) auto auto;align-content:center}
+.pie-leg.one{grid-template-columns:auto minmax(0,auto) auto}
+.pie-leg li{display:contents}
+.pie-leg li>*{margin:2px 0}
+.pie-leg li.on .pie-name{font-weight:700}
+.pie-sw{width:10px;height:10px;align-self:center;margin-right:6px !important}
+.pie-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.pie-val,.pie-pct{text-align:right;padding-left:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pie-val{color:var(--chart-label,var(--muted))}
+.pie-box.is-empty{justify-content:center;align-items:center;flex-direction:column}
+.pie-empty{color:var(--muted);font-weight:600}
+.pie-note{flex:0 0 auto;color:var(--warn);font-size:.92em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.pie-box.is-empty .pie-note{white-space:normal;text-align:center}
+@container (max-aspect-ratio:6/5){
+  .pie-main{flex-direction:column;gap:8px}
+  .pie-fig{width:min(90cqw,58cqh)}
+  .pie-leg{max-width:100%;flex:0 1 auto;min-height:0}
+}
+@container (max-width:420px){.pie-main{gap:8px}.pie-fig{width:min(calc(100cqh - 18px),42cqw)}.pie-fig text{display:none}.pie-val,.pie-pct{padding-left:6px}}
+@container (max-aspect-ratio:6/5){.pie-fig{width:min(90cqw,58cqh)}}
+
+.txt-box{height:100%;overflow:auto;color:var(--ink);line-height:1.45;overflow-wrap:anywhere;display:flex;flex-direction:column;padding:2px 4px;user-select:text}
+.txt-in{margin:auto 0;width:100%}
+.txt-s{font-size:calc(var(--fs-card,12px) * 1)}
+.txt-box.txt-m{font-size:calc(var(--fs-card,12px) * 1.2)}
+.txt-l{font-size:calc(var(--fs-card,12px) * 1.6)}
+.txt-xl{font-size:calc(var(--fs-card,12px) * 2.2);line-height:1.3}
+.txt-box p{margin:0 0 .6em}
+.txt-box ul,.txt-box ol{margin:0 0 .6em;padding-left:1.4em}
+.txt-box[style*="center"] ul,.txt-box[style*="center"] ol,.txt-box[style*="right"] ul,.txt-box[style*="right"] ol{list-style-position:inside;padding-left:0}
+.txt-in>:last-child{margin-bottom:0}
+.txt-h{font-weight:700;line-height:1.25;margin:.5em 0 .35em}
+.txt-in>.txt-h:first-child{margin-top:0}
+.txt-h1{font-size:1.6em}.txt-h2{font-size:1.3em}.txt-h3{font-size:1.1em}
+.txt-box hr{border:0;border-top:1px solid var(--line);margin:.6em 0}
+.txt-box a{color:var(--accent)}
+.txt-box code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em;background:var(--bg);padding:0 .25em}
+.txt-m{font-weight:700;font-variant-numeric:tabular-nums}
+.txt-m.missing{font-weight:400;color:var(--muted);outline:1px dashed var(--line)}
+
+/* editor */
+.ct-types{flex:0 0 auto}
+.ct-types button,.ct-seg button{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 7px;font-size:.78rem;line-height:1.2}
+.pe-chart-box svg.ct-ico{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+svg.ct-ico .f{fill:currentColor}
+.ct-types button:not(.is-active) .ct-tlbl{display:none}
+@container (max-width:760px) and (min-width:561px){.pe-chart-top{flex-wrap:wrap}.ct-types{order:4}.ct-stylebtn{order:5}}
+@container (max-width:560px){
+  .ct-types{order:4}
+  .ct-stylebtn{order:5}
+  .ct-types button{padding:5px 10px}
+}
+.ct-stylebtn{flex:0 0 auto}
+.ct-stylebtn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
+.ct-opts{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin-left:18px}
+.ct-opt{display:inline-flex;align-items:center;gap:5px;font-size:.76rem;font-weight:600;color:var(--muted);white-space:nowrap;min-width:0}
+.ct-opt select,.ct-opt input[type=number]{padding:2px 5px;border:1px solid var(--border,#cbd5e1);border-radius:5px;font-size:.8rem;background:var(--panel);color:var(--ink);max-width:170px}
+.ct-opt input[type=number]{width:58px}
+.ct-opt input[type=range]{width:80px;padding:0;accent-color:var(--accent)}
+.ct-opt input[type=color]{width:30px;height:24px;padding:1px;border:1px solid var(--line);border-radius:0;background:var(--panel)}
+.ct-out{min-width:2.4em;font-variant-numeric:tabular-nums;color:var(--ink);font-weight:500}
+.ct-flat{padding:2px 7px}
+.pe-chart-box[data-type="pie"] .pe-axis-row .pe-axis-name,.pe-chart-box[data-type="pie"] .pe-axis-actions,.pe-chart-box[data-type="text"] .pe-axes-list,
+.pe-chart-box[data-type="pie"] .pe-add-axis-btn,.pe-chart-box[data-type="text"] .pe-add-axis-btn{display:none}
+.pe-chart-box[data-type="pie"] .pe-axis-row .pe-axis-metrics{flex-wrap:wrap;overflow:visible}
+.ct-pick{font-size:.76rem;font-weight:600;color:var(--muted);flex:0 0 auto}
+.ct-text{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-left:18px}
+.ct-text textarea{width:100%;min-height:96px;resize:vertical;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;color:var(--ink);background:var(--panel);border:1px solid var(--border,#cbd5e1);border-radius:0;padding:6px 8px}
+.ct-prev{border:1px dashed var(--line);background:var(--panel);max-height:220px;overflow:auto;padding:6px 8px}
+.ct-prev .txt-box{height:auto}
+@container (max-width:560px){.ct-opts,.ct-text{margin-left:12px}.ct-text{grid-template-columns:1fr}}

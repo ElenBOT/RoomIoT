@@ -229,6 +229,7 @@
     tree.appendChild(all);
     if (!charts.length) tree.appendChild(el("div", "hint dlm-empty", "This page has no plots."));
     charts.forEach((c) => {
+      if (c.type === "text") return;
       const grp = el("div", "dlm-chart"); grp.dataset.chart = c.id;
       const crow = el("label", "dlm-row dlm-crow");
       const ccb = el("input"); ccb.type = "checkbox"; ccb.className = "dlm-c"; ccb.dataset.chart = c.id;

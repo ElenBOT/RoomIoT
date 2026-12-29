@@ -208,6 +208,25 @@
     return ((state.page && state.page.metrics) || []).find((m) => m.key === key) || null;
   }
 
+  /* Per-plot types (static/charttypes.js). Without that script every plot stays a line. */
+  function CT() { return window.RoomChartTypes || null; }
+  function chartType(ch) { return CT() && ch && ch.type ? CT().typeOf(ch) : "line"; }
+  function chartIsPanel(ch) { const t = chartType(ch); return t === "pie" || t === "text"; }
+  /* The global stock-style switch only affects line plots. */
+  function candleMode(ch, span) {
+    const t = chartType(ch);
+    if (t === "candle") { const c = CT().opts(ch).bucket; return { b: stockBucketS(span, c || "auto"), own: true, auto: !c }; }
+    if (t === "line" && state.stockMarket) return { b: stockBucketS(span, state.stockBar), own: false, auto: state.stockBar === "auto" };
+    return null;
+  }
+  function barBucketFor(ch, span) {
+    const o = CT().opts(ch);
+    const [f, t] = viewWindow();
+    if (!o.bucket) return stockAutoBar(span);
+    const steps = chartPlottedMetrics(ch).map((m) => CT().medianStep(seriesOf(m.key).filter((p) => p[0] >= f && p[0] <= t))).filter((x) => x > 0);
+    return CT().barBucket(span, o.bucket, stockAutoBar, steps.length ? Math.min.apply(null, steps) : 0);
+  }
+
   function chartAxes(ch) {
     if (Array.isArray(ch.axes) && ch.axes.length) return ch.axes;
     const legacy = ((state.page && state.page.metrics) || []).filter((m) => m.chart_id === ch.id).map((m) => m.key);
@@ -271,6 +290,7 @@
     const list = visCharts.length ? visCharts : (state.page.charts || []);
 
     list.forEach((ch) => {
+      if (chartIsPanel(ch)) return;
       const axes = chartAxes(ch);
       axes.forEach((ax, ai) => {
         const bk = axisBoundsKey(ch.id, ai);
@@ -753,13 +773,22 @@
       return [0.12, 0];
     };
 
+    const ctype = chartType(chart);
+    const cm = ctype === "line" ? null : candleMode(chart, span);
+    const bopts = ctype === "bar" ? CT().opts(chart) : null;
+    if (bopts && bopts.bucket) bopts.bucket = barBucketFor(chart, span);
+    const bars = bopts ? CT().barModel(allSeries, xs, xe, bopts, stockAutoBar) : null;
+
     const yr = axisEntries.map((ae) => {
       const bk = axisBoundsKey(chart.id, ae.ai);
       const b = state.yBounds[bk] || { min: ae.ax.y_min, max: ae.ax.y_max };
       const fixed = !state.autoY && b.min != null && b.max != null && Number.isFinite(b.min) && Number.isFinite(b.max) && b.max > b.min;
       if (fixed) return [b.min, b.max];
       let lo = Infinity, hi = -Infinity;
-      if (state.stockMarket) {
+      if (bars) { const br = bars.range(ae.ai); if (br) return br; }
+      if (cm) {
+        ae.series.forEach((s) => stockOHLC(s.pts, cm.b, xs, xe).forEach((c) => { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2]; }));
+      } else if (state.stockMarket && !bars) {
         const bsY = stockBucketS(span, state.stockBar);
         ae.series.forEach((s) => stockOHLC(s.pts, bsY, xs, xe).forEach((c) => { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2]; }));
       } else {
@@ -873,10 +902,10 @@
     }
 
     /* t125u: candlesticks */
-    const stockOn = Boolean(state.stockMarket);
-    const stockBS = stockOn ? stockBucketS(span, state.stockBar) : 0;
+    const stockOn = ctype === "line" ? Boolean(state.stockMarket) : Boolean(cm);
+    const stockBS = cm ? cm.b : stockOn ? stockBucketS(span, state.stockBar) : 0;
     const stockCandles = stockOn ? allSeries.map((s) => stockOHLC(s.pts, stockBS, xs, xe)) : [];
-    if (stockOn) stockActiveBarS = stockBS;
+    if (stockOn && !cm) stockActiveBarS = stockBS;
     const K = Math.max(1, allSeries.length);
 
     /* Plot traces */
@@ -917,9 +946,12 @@
           g.stroke();
         });
       });
+    } else if (bars) {
+      CT().drawBars(g, bars, bopts, { X, Yof, xs, rangeOf: (ai) => yr[ai] });
     } else
     allSeries.forEach((s) => {
       const Y = Yof(s.axisIdx), pts = s.pts;
+      const lopts = CT() ? CT().lineOpts(chart, s.metric.key) : null;
       const dts = [];
       for (let j = 1; j < pts.length; j++) dts.push(pts[j][0] - pts[j - 1][0]);
       dts.sort((a, c) => a - c);
@@ -948,6 +980,7 @@
         g.save();
         g.fillStyle = s.color;
         g.globalAlpha = 0.26;
+        if (lopts) g.globalAlpha = 0.26 * lopts.opacity;
         let seg = [];
         const flushBand = () => {
           if (seg.length >= 2) {
@@ -968,6 +1001,7 @@
         flushBand();
         g.restore();
       }
+      if (lopts) { CT().drawLine(g, pts, s.color, lopts, { X, Y, gapT, left: mL, right: mL + pw, bottom: mT + ph }); return; }
       g.strokeStyle = s.color; g.lineWidth = 1.7; g.beginPath(); let pen = false;
       for (let j = 0; j < pts.length; j++) {
         const row = pts[j];
@@ -1034,6 +1068,28 @@
         g.fillRect(bx, by, tw, bh); g.strokeRect(bx, by, tw, bh);
         g.textAlign = "left"; g.textBaseline = "middle";
         lines.forEach((t, i) => { g.fillStyle = lineCols[i]; g.fillText(t, bx + 5, by + 2 + i * 16 + 8); });
+      }
+    } else if (bars && state.hoverTime != null && !state.sel) {
+      const t0 = bars.near(state.hoverTime);
+      if (t0 != null && t0 + bars.b > xs && t0 <= xe) {
+        const x = X(t0 + bars.b / 2), hd = new Date(t0 * 1000);
+        g.fillStyle = cssVar("--sel-band", "rgba(100,108,122,.20)");
+        g.globalAlpha = 0.6; g.fillRect(Math.max(mL, X(t0)), mT, Math.min(mL + pw, X(t0 + bars.b)) - Math.max(mL, X(t0)), ph); g.globalAlpha = 1;
+        const hm = (t) => { const d = new Date(t * 1000); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); };
+        const lines = [[(hd.getMonth() + 1) + "/" + hd.getDate() + " " + (bars.b >= 86400 ? "" : hm(t0) + "\u2013" + hm(t0 + bars.b) + " ") + "\u00b7 " + bopts.agg, cssVar("--ink", "#1f2933")]];
+        bars.list.forEach((e) => {
+          const q = e.bars.find((z) => z.t === t0);
+          if (!q) return;
+          const m = e.s.metric;
+          lines.push([(allSeries.length > 1 ? m.label + ": " : "") + fmtVal(q.v, m.digits) + (m.unit || ""), allSeries.length > 1 ? e.s.color : lines[0][1]]);
+        });
+        const tw = Math.max.apply(null, lines.map((l) => g.measureText(l[0]).width)) + 10, bh = lines.length * 16 + 4;
+        const bx = Math.max(mL, Math.min(x + 8, W - mR - tw));
+        g.lineWidth = 1;
+        g.fillStyle = cssVar("--panel", "#fff"); g.strokeStyle = cssVar("--line", "#dfe3e8");
+        g.fillRect(bx, mT + 1, tw, bh); g.strokeRect(bx, mT + 1, tw, bh);
+        g.textAlign = "left"; g.textBaseline = "middle";
+        lines.forEach((l, i) => { g.fillStyle = l[1]; g.fillText(l[0], bx + 5, mT + 11 + i * 16); });
       }
     } else if (state.hoverTime != null && !state.sel) {
       let bestQ = null, bestD = Infinity;
@@ -1707,6 +1763,7 @@
         rule.charts = charts.map((c) => c.id);
       }
       charts.forEach((ch) => {
+        if (chartIsPanel(ch)) return;
         const lb = document.createElement("label");
         const cb = document.createElement("input");
         cb.type = "checkbox";
@@ -1819,6 +1876,63 @@
     return units.length === 1 ? units[0] : "";
   }
 
+  const PIE_AGG = { avg: "avg", latest: "latest", min: "min", max: "max", time: "time share" };
+
+  function panelValue(key, agg) {
+    const m = metricByKey(key);
+    if (!m) return null;
+    const lat = ((state.data && state.data.latest) || {})[key];
+    let v = lat ? lat.value : null;
+    if (agg !== "latest") { const [f, t] = viewWindow(); v = CT().aggregate(seriesOf(key), agg, f, t); }
+    const isBool = typeof v === "boolean";
+    const txt = isBool ? (v ? "True" : "False") : fmtVal(v, m.digits);
+    const unit = v != null && !isBool && typeof v !== "string" && m.unit && m.type !== "text" ? " " + m.unit : "";
+    return { text: txt + unit, color: m.color, title: (m.label || key) + (agg !== "latest" ? " (" + agg + ")" : "") };
+  }
+
+  function renderPanel(card, ch) {
+    let body = card.querySelector(".panel-body");
+    if (!body) {
+      const cv = card.querySelector("canvas"); if (cv) cv.remove();
+      const lg = card.querySelector(".pg-legend"); if (lg) lg.hidden = true;
+      body = document.createElement("div"); body.className = "panel-body";
+      body.appendChild(document.createElement("div"));
+      card.querySelector(".cwrap").appendChild(body);
+      card.dataset.chartType = ch.type;
+    }
+    const o = CT().opts(ch), head = card.querySelector(".ct");
+    const title = head.querySelector("span"), cap = head.querySelector(".accap");
+    title.textContent = ch.title || ch.id; title.title = title.textContent;
+    if (ch.type === "text") {
+      head.hidden = Boolean(o.hide_title);
+      const vals = {};
+      CT().textRefs(o.text).forEach(([k, a]) => { vals[k + "." + a] = panelValue(k, a); });
+      const sig = JSON.stringify([o, vals]);
+      if (body._sig === sig) return;
+      body._sig = sig;
+      CT().buildText(body.firstChild, o, (k, a) => vals[k + "." + a] || null);
+      return;
+    }
+    const now = Date.now() / 1000;
+    const [f, t] = viewWindow();
+    const live = f != null && t != null && (state.rangeSec != null || t >= now - 180);
+    const ms = ((chartAxes(ch)[0] || {}).metrics || []).map(metricByKey).filter(Boolean)
+      .filter((m) => m.plot || !m.user_decided_plot || effectivePlot(m));
+    const lat = (state.data && state.data.latest) || {};
+    const entries = ms.map((m) => ({ metric: m, pts: seriesOf(m.key), latest: lat[m.key] || null }));
+    let data;
+    if (!entries.length) data = { slices: [], total: 0, notes: [], empty: ms.length || !(chartAxes(ch)[0].metrics || []).length ? "No metrics selected" : "No metrics shown" };
+    else if (o.agg === "time") data = CT().pieTime(entries[0], f == null ? 0 : f, Math.min(t == null ? now : t, now));
+    else data = CT().pieShares(entries, o.agg, f == null ? -Infinity : f, t == null ? Infinity : t, live);
+    const pname = ms[0] ? (ms[0].label || ms[0].key) : "";
+    cap.textContent = (o.agg === "time" && pname && pname !== (ch.title || "") ? pname + " \u00b7 " : "") + PIE_AGG[o.agg];
+    cap.title = o.agg === "time" ? "Share of time in view spent in each state" : o.agg === "latest" ? (live ? "Latest values" : "Last values in view") : PIE_AGG[o.agg] + " over the range in view";
+    const sig = JSON.stringify([o, data]);
+    if (body._sig === sig) return;
+    body._sig = sig;
+    CT().renderPie(body.firstChild, data, o, fmtVal);
+  }
+
   function renderCharts() {
     const wrap = $("pgCharts");
     if (!wrap || !state.page) return;
@@ -1875,6 +1989,7 @@
     wrap.querySelectorAll(".card[data-chart-id]").forEach((card) => {
       const ch = chartById(card.dataset.chartId);
       if (!ch) return;
+      if (chartIsPanel(ch)) { renderPanel(card, ch); return; }
       const assigned = chartPlottedMetrics(ch);
       const head = card.querySelector(".ct");
       const title = head.querySelector("span");
@@ -1900,6 +2015,7 @@
             const sw = document.createElement("i");
             sw.className = "pg-leg-sw";
             sw.style.background = m.color || "#0e7490";
+            if (chartType(ch) === "line" && !state.stockMarket && CT()) CT().styleSwatch(sw, m.color || "#0e7490", CT().lineOpts(ch, m.key));
             it.append(sw, document.createTextNode(m.label || m.key));
             leg.appendChild(it);
           });
@@ -1941,7 +2057,7 @@
           if (res && res.summary) sums.push(res.summary);
         });
         if (sums.length) {
-          if (stTxt) {
+          if (stGroups.length) {
             const sep = document.createElement("span");
             sep.className = "accap-sep";
             sep.textContent = " \u2022 ";
@@ -1957,7 +2073,15 @@
         const vwS = viewWindow();
         stockActiveBarS = stockBucketS((vwS[0] != null && vwS[1] != null) ? (vwS[1] - vwS[0]) : (state.rangeSec || 21600), state.stockBar);
       }
-      if (state.stockMarket && stockActiveBarS) {
+      if (chartType(ch) !== "line") {
+        const vwT = viewWindow(), spT = (vwT[0] != null && vwT[1] != null) ? (vwT[1] - vwT[0]) : (state.rangeSec || 21600);
+        const ot = CT().opts(ch), isBar = ch.type === "bar";
+        const bt = isBar ? barBucketFor(ch, spT) : candleMode(ch, spT).b;
+        const tg = document.createElement("span");
+        tg.className = "accap-sms";
+        tg.textContent = (cap.childNodes.length ? " \u2022 " : "") + (isBar ? "bars " + ot.agg + "/" : "candles ") + stockBarLabel(bt);
+        cap.appendChild(tg);
+      } else if (state.stockMarket && stockActiveBarS) {
         const sm = document.createElement("span");
         sm.className = "accap-sms";
         sm.textContent = (cap.childNodes.length ? " • " : "") + "candles " + (state.stockBar === "auto" ? "Auto (" + stockBarLabel(stockActiveBarS) + ")" : stockBarLabel(stockActiveBarS));

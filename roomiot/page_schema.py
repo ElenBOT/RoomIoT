@@ -111,6 +111,120 @@ LAYOUT_ICONS = {"cols-2", "rows-2", "single", "grid-2x2", "cols-3", "rows-3", "g
 AXIS_TICKS = {"left", "right", "none"}
 
 
+# Per-chart type and options. Keys equal to their default are not stored, so a plain line chart
+# keeps exactly its old shape. Spec: (default, choices) or (default, lo, hi).
+CHART_BUCKETS = (0, 300, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400)
+CHART_TEXT_MAX = 4000
+_LINE_OPTS = {
+    "dash": ("solid", ("solid", "dashed", "dotted", "none")),
+    "width": (1.7, 0.5, 8.0),
+    "marker": ("none", ("none", "circle", "square", "diamond", "triangle", "cross")),
+    "marker_size": (3.0, 1.0, 10.0),
+    "opacity": (1.0, 0.1, 1.0),
+    "fill": (False, (False, True)),
+}
+CHART_TYPES = {
+    "line": _LINE_OPTS,
+    "bar": {
+        "bucket": (0, CHART_BUCKETS),
+        "agg": ("avg", ("avg", "min", "max", "last")),
+        "layout": ("group", ("group", "stack", "overlap")),
+        "opacity": (0.85, 0.1, 1.0),
+        "zero": (True, (True, False)),
+    },
+    "candle": {"bucket": (0, CHART_BUCKETS)},
+    "pie": {
+        "agg": ("avg", ("avg", "latest", "min", "max", "time")),
+        "hole": (0.0, 0.0, 0.75),
+        "labels": ("both", ("both", "pct", "value")),
+        "opacity": (1.0, 0.1, 1.0),
+    },
+    "text": {
+        "size": ("m", ("s", "m", "l", "xl")),
+        "align": ("left", ("left", "center", "right")),
+        "hide_title": (False, (False, True)),
+    },
+}
+
+
+def _clean_chart_opts(cid, ctype, raw, keep_defaults=False):
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise PageError("chart %r: style must be an object" % cid)
+    out = {}
+    for k, spec in CHART_TYPES[ctype].items():
+        if k not in raw or raw[k] is None or raw[k] == "":
+            continue
+        v, dflt = raw[k], spec[0]
+        if len(spec) == 2:
+            if isinstance(dflt, int) and not isinstance(dflt, bool):
+                n = _clean_num(v, None)
+                v = int(n) if n is not None and n == int(n) else None
+            ok = type(v) is type(dflt) and v in spec[1]
+            if not ok:
+                raise PageError("chart %r: invalid %s %r" % (cid, k, raw[k]))
+        else:
+            v = _clean_num(v, None)
+            if v is None or isinstance(raw[k], bool):
+                raise PageError("chart %r: %s must be a number" % (cid, k))
+            v = round(max(spec[1], min(spec[2], v)), 2)
+        if keep_defaults or v != dflt:
+            out[k] = v
+    if ctype == "text":
+        txt = raw.get("text") or ""
+        if not isinstance(txt, str):
+            raise PageError("chart %r: text must be a string" % cid)
+        txt = txt.replace("\r\n", "\n")
+        if len(txt) > CHART_TEXT_MAX:
+            raise PageError("chart %r: text is longer than %d characters" % (cid, CHART_TEXT_MAX))
+        if txt.strip():
+            out["text"] = txt
+        col = str(raw.get("color") or "").strip()
+        if col:
+            if not AXIS_COLOR_RE.match(col):
+                raise PageError("chart %r: color must be '' or '#rrggbb'" % cid)
+            out["color"] = col.lower()
+    return out
+
+
+def _chart_extras(c, cid, axes):
+    """Validate type/style and return (extra keys, axes). Pie and text keep one plain axis."""
+    ctype = str(c.get("type") or "line").strip().lower()
+    if ctype not in CHART_TYPES:
+        raise PageError("chart %r: type must be one of %s, got %r" % (cid, ", ".join(CHART_TYPES), ctype))
+    style = _clean_chart_opts(cid, ctype, c.get("style"))
+    out = {}
+    if ctype != "line":
+        out["type"] = ctype
+    if style:
+        out["style"] = style
+    keys = []
+    for ax in axes:
+        keys.extend(k for k in ax["metrics"] if k not in keys)
+    if ctype in ("pie", "text"):
+        if ctype == "text":
+            keys = []
+        elif style.get("agg") == "time":
+            keys = keys[:1]
+        axes = [{"name": "", "ticks": "left", "y_min": None, "y_max": None, "color": "", "metrics": keys}]
+    if ctype == "line" and c.get("series_style") is not None:
+        ss = c.get("series_style")
+        if not isinstance(ss, dict):
+            raise PageError("chart %r: series_style must be an object" % cid)
+        clean = {}
+        for k in keys:
+            if k in ss:
+                # an override may restore a default that the chart-level style changed
+                o = {a: b for a, b in _clean_chart_opts(cid, "line", ss[k], keep_defaults=True).items()
+                     if b != style.get(a, _LINE_OPTS[a][0])}
+                if o:
+                    clean[k] = o
+        if clean:
+            out["series_style"] = clean
+    return out, axes
+
+
 def default_pages():
     """Default unified pages (t110u multi-axis charts + customizable N x M grid layouts)."""
     return {
@@ -443,6 +557,8 @@ def migrate_identifiers(raw):
             if str(m.get("chart_id") or "") and not m.get("source") and m.get("tier") != "computed":
                 pass
         for c in charts:
+            if isinstance(c, dict) and isinstance(c.get("series_style"), dict):
+                c["series_style"] = {rename.get(str(k), k): v for k, v in c["series_style"].items()}
             if isinstance(c, dict) and isinstance(c.get("axes"), list):
                 for ax in c["axes"]:
                     if isinstance(ax, dict) and isinstance(ax.get("metrics"), list):
@@ -662,6 +778,8 @@ def validate_page(raw):
         if not isinstance(c, dict):
             raise PageError("chart #%d must be an object" % (i + 1))
         ctitle, cunit = _split_chart_title_unit(c.get("title") or ("Chart %d" % (i + 1)), c.get("unit"))
+        if str(c.get("type") or "").strip().lower() in ("pie", "text"):
+            ctitle = str(c.get("title") or ("Chart %d" % (i + 1))).strip()[:80]
         if not ctitle:
             ctitle = "Chart %d" % (i + 1)
         raw_cid = str(c.get("id") or "").strip()
@@ -729,10 +847,12 @@ def validate_page(raw):
         if not axes:
             axes.append({"name": ctitle, "ticks": "left", "y_min": None, "y_max": None, "color": "", "metrics": []})
 
+        extras, axes = _chart_extras(c, cid, axes)
         charts.append({
             "id": cid,
             "title": ctitle,
             "axes": axes,
+            **extras,
         })
 
     # --- 3. Layouts (t110u customizable N x M grid layouts) ---

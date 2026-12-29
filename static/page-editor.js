@@ -265,7 +265,7 @@
     const marked = [];
     if (/page id|already exists/i.test(text) && !/chart id|layout id/i.test(text)) marked.push(markError($("peId")));
     if (/title must/i.test(text)) marked.push(markError($("peTitle")));
-    const cm = /chart '([^']+)'|chart #(d+)/i.exec(text);
+    const cm = /chart '([^']+)'|chart #(\d+)/i.exec(text);
     if (cm) {
       const boxes = document.querySelectorAll("#peChartsList .pe-chart-box");
       boxes.forEach((b, idx) => {
@@ -302,9 +302,19 @@
     return clean + "_" + n;
   }
 
+  const ctCtx = {
+    numeric: () => numericMetrics(),
+    all: () => (state.page.metrics || []).filter((m) => m.key && m.tier !== "editing"),
+    metric: (k) => metricByKey(k),
+    nonNumeric: (m) => isNonPlotMetric(m),
+    rerender: () => renderChartsEditor(),
+  };
+
   function renderChartsEditor() {
     const list = $("peChartsList");
     if (!list) return;
+    const ctEd = window.RoomChartTypesEditor;
+    if (ctEd) ctEd.tidy(state.page.charts || []);
     list.innerHTML = "";
     const numMs = numericMetrics();
 
@@ -486,9 +496,10 @@
         axisAddMetricBtn.setAttribute("aria-label", "Add metric to axis");
         axisAddMetricBtn.setAttribute("aria-haspopup", "menu");
         axisAddMetricBtn.setAttribute("aria-expanded", "false");
-        const avail = numMs.filter((m) => !(ax.metrics || []).includes(m.key));
+        const avail = ctEd ? ctEd.available(ch, ax, ctCtx) : numMs.filter((m) => !(ax.metrics || []).includes(m.key));
         axisAddMetricBtn.disabled = !avail.length;
         if (!avail.length) axisAddMetricBtn.title = "All numeric metrics are already on this axis";
+        if (ch.type === "pie" && !avail.length) axisAddMetricBtn.title = "No more metrics";
         axisAddMetricBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           openMetricMenu(axisAddMetricBtn, ax, avail);
@@ -515,6 +526,7 @@
       });
 
       box.append(top, axList);
+      if (ctEd) ctEd.render(ch, box, top, chActs, axList, ctCtx);
       list.appendChild(box);
     });
   }
@@ -1248,6 +1260,7 @@
 
   function renameMetricInCharts(oldKey, newKey) {
     (state.page.charts || []).forEach((ch) => {
+      if (window.RoomChartTypesEditor) window.RoomChartTypesEditor.rename(ch, oldKey, newKey);
       (ch.axes || []).forEach((ax) => {
         ax.metrics = (ax.metrics || []).map((k) => (k === oldKey ? newKey : k));
       });
@@ -1434,6 +1447,7 @@
         state.page.metrics.splice(idx2, 1);
         if (removedKey) {
           (state.page.charts || []).forEach((ch) => {
+            if (window.RoomChartTypesEditor) window.RoomChartTypesEditor.forget(ch, removedKey);
             (ch.axes || []).forEach((ax) => {
               ax.metrics = (ax.metrics || []).filter((k) => k !== removedKey);
             });
@@ -2481,6 +2495,12 @@
         "A plot has an ID, a title and one or more Y axes.",
         "Each axis holds metrics from 2. Metrics; the same metric can appear on several plots.",
         "Plot IDs: letters, digits and _, not starting with a digit." ] },
+      { h: "Plot types", items: [
+        "Each plot has its own type, picked with the icons in its header: Line, Bar, Candle, Pie or Text.",
+        "Line: the sliders button sets line style, width, markers, opacity and fill, for all metrics or one.",
+        "Bar: one bar per time bucket. Candle: open, high, low and close per bucket.",
+        "Pie: shares of several metrics, or Time share of one metric's states over the range in view. Negative values are skipped.",
+        "Text: # heading, **bold**, *italic*, - list, [label](https://…) and {{metric_id}} for a live value; {{metric_id.avg}}, .min and .max cover the range." ] },
       { h: "Long ranges", items: [
         "For long ranges the plot draws rollup buckets (average, min, max) instead of every raw sample.",
         "The min-max Band in Plot settings is off by default." ] }

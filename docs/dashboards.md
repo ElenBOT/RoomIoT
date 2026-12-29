@@ -11,7 +11,7 @@ A dashboard is shown at `page.html?id=<id>` and edited in **Manage dashboards** 
 | `title`, `description`, `icon` | Shown in the top bar and on the dashboard |
 | `nav` | Top-bar order and visibility |
 | `metrics` | Metric list (see below) |
-| `charts` | Plots: `{id, title, axes: [{name, ticks, y_min, y_max, color, metrics}]}` |
+| `charts` | Plots: `{id, title, axes: [{name, ticks, y_min, y_max, color, metrics}], type?, style?, series_style?}` |
 | `layouts` | `{id, name, cols, rows, cells}`; `default_layout` |
 | `detectors` | Enabled detector ids |
 | `highlights`, `plot_defaults` | Highlight rules and plot defaults |
@@ -58,6 +58,45 @@ Light dashboard examples:
 - The same metric can be on several plots.
 - Plot settings on the dashboard: auto-scale Y, **Band** (min-max band, default off), legend, and more.
 - Long ranges use rollups (see [data-storage.md](data-storage.md)).
+
+## Plot types
+
+Each plot picks its own type with the icons in its header in the dashboard editor. Only options for that
+type are shown. `type` defaults to `line`; `type` and every `style` key are left out while they have their
+default value, so existing plots are stored and drawn as before. Changing a plot never affects formulas or
+asks for a recompute.
+
+| `type` | `style` keys (default first) |
+|---|---|
+| `line` | `dash` solid/dashed/dotted/none, `width` 1.7 (0.5-8), `marker` none/circle/square/diamond/triangle/cross, `marker_size` 3 (1-10), `opacity` 1 (0.1-1), `fill` false |
+| `bar` | `bucket` 0 (auto) or 300-86400 s, `agg` avg/min/max/last, `layout` group/stack/overlap, `opacity` 0.85, `zero` true |
+| `candle` | `bucket` 0 (auto) or 300-86400 s |
+| `pie` | `agg` avg/latest/min/max/time, `hole` 0 (up to 0.75), `labels` both/pct/value, `opacity` 1 |
+| `text` | `text` (up to 4000 characters), `size` s/m/l/xl (default m), `align` left/center/right, `color` `#rrggbb`, `hide_title` false |
+
+- **Line**: options open from the sliders button. `series_style` maps a metric id to the same keys and
+  overrides `style` for that metric. Markers are thinned out on dense data. `dash: none` without a marker
+  draws circles. The **Stock market style** switch on the dashboard still turns line plots into candles.
+- **Bar**: buckets follow the browser's local clock. A fixed bucket is widened if it is finer than the
+  loaded data or would give over 300 bars. Stacking is per axis.
+- **Pie**: metrics are kept in `axes[0].metrics` so downloads keep working. Shares compare several numeric
+  metrics; `latest` uses the live value when the view ends now. `time` shows how long one metric (text, bool
+  or a few discrete numbers) spent in each state. Zero slices stay in the legend, negative and non-numeric
+  values are skipped with a note, and with more than eight slices the smallest are grouped as Other. Pie slices ignore a fixed
+  "never plot" setting but follow user toggles.
+- Pie and bar averages are means of the loaded points, as in the plot captions.
+- **Text**: `# ` to `### ` headings, `**bold**`, `*italic*`, code spans, `-` and `1.` lists, `---` rules and
+  `[label](url)` links (http, https or same site). `{{id}}` inserts a live value; `{{id.avg}}`, `.min` and
+  `.max` summarize the range in view. HTML is shown as plain text.
+
+Everything is computed in the browser from data the dashboard already loads (`static/charttypes.js`).
+
+Example:
+
+```json
+{"id": "share", "title": "Power", "type": "pie", "style": {"hole": 0.6},
+ "axes": [{"metrics": ["ac_w", "pc_w"]}]}
+```
 
 ## Layouts
 

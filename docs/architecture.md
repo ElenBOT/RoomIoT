@@ -161,6 +161,7 @@ Key design choices:
 | `page-editor.js` | 2388 | Manage dashboards: metrics, plots, layouts, detectors; Ctrl/Cmd+S save, Esc |
 | `sensors.js` | 1441 | Manage sensors: prefs, derived readings; Ctrl/Cmd+S save, Esc |
 | `sensors-client.js` | 160 | Browser client for `/hub/drivers` and `/hub/drivers/<id>/series` |
+| `charttypes.js`, `charttypes-editor.js` | 516 / 293 | Plot types: styled lines, bars, pie and text blocks, and their editor controls |
 | `download-modal.js` | 416 | Shared download dialog: range, columns, format, interval (`raw`, `1m`, `5m`, `1h`) |
 | `derive.js`, `datasrc.js` | 146 / 208 | Browser-side formula helpers and data sources |
 | `shared-ui.js`, `list-reorder.js`, `about-help.js`, `fonts.js`, `i18n.js` | | Shared widgets, drag reorder, About popups, fonts |
