@@ -73,6 +73,7 @@ and POST `check`, `test`, `import`, `conflicts`. These come from the older `sens
 | PUT | `/hub/pages/<id>` | Save a dashboard |
 | DELETE | `/hub/pages/<id>` | Delete a dashboard definition (not sensor data) |
 | GET | `/hub/pages/<id>/deps` | Sensor dependency |
+| GET | `/hub/pages/<id>/graph` | Read-only dependency graph with hints; `?scope=all` for every dashboard |
 | GET | `/hub/pages/<id>/data?from=&to=&max_pts=&ts=delta` | Metric series for the plots; `ts=delta` = delta-encoded timestamps |
 | GET | `/hub/pages/<id>/export?from=&to=&format=csv\|txt&chart=&axis=&sel=1` | Download |
 | GET / POST | `/hub/pages/<id>/detectors` | List / upload a detector for this dashboard |

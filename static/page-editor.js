@@ -530,7 +530,15 @@
   function fmtKb(x) { return (Math.round(x * 10) / 10).toFixed(1); }
   function fmtMb(x) { return (Math.round(x * 100) / 100).toFixed(2); }
 
+  function syncGraphBtn() {
+    const b = $("peGraphBtn");
+    if (!b) return;
+    b.hidden = !!(state.isNew || !PAGE_ID || !window.DepGraph);
+    b.onclick = () => window.DepGraph.open(PAGE_ID);
+  }
+
   async function loadSensorDeps() {
+    syncGraphBtn();
     const list = $("peDepsList"), total = $("peDepsTotal");
     if (!list) return;
     const my = ++depsSeq;
@@ -2465,7 +2473,8 @@
         "Metric IDs: letters, digits and _, not starting with a digit.",
         "Display and Plot cycle None, Always, Toggle. Unit `bool` marks a metric used by Highlight rules." ] },
       { h: "Sensor dependency", items: [
-        "Lists the sensors this dashboard's metrics use, with each sensor's sampling interval and storage estimate." ] }
+        "Lists the sensors this dashboard's metrics use, with each sensor's sampling interval and storage estimate.",
+        "**Graph** (advanced, read-only) draws how raw, derived and computed metrics depend on each other and when each updates. Hints flag setups worth a look, such as an on-change metric fed by a remote sensor or a missing input." ] }
     ] },
     plots: { title: "About plots", secs: [
       { h: "Plots and axes", items: [

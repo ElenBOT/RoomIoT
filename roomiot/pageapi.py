@@ -454,6 +454,19 @@ def handle(h, path, method):
                     return _j(h, 404, {"ok": False, "error": "page not found"})
                 return _j(h, 200, pages.page_sensor_deps(p))
 
+            if len(parts) == 2 and parts[1] == "graph":
+                # read-only dependency graph; ?scope=all covers every dashboard
+                if method not in ("GET", "HEAD"):
+                    return _j(h, 405, {"ok": False, "error": "GET"})
+                import depgraph
+                p = pages.get_page(pid)
+                if p is None:
+                    return _j(h, 404, {"ok": False, "error": "page not found"})
+                scope = "all" if q.get("scope") == ["all"] else "page"
+                res = depgraph.build(pages.load_all() if scope == "all" else [p], db_path=pages.HISTORY_DB)
+                res.update(page_id=pid, scope=scope)
+                return _j(h, 200, res)
+
             if len(parts) == 2 and parts[1] == "data" and method in ("GET", "HEAD"):
                 p = pages.get_page(pid)
                 if p is None:

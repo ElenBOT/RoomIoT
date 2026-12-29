@@ -70,6 +70,26 @@ Light dashboard examples:
 Under 2. Metrics, Manage dashboards lists the sensors used by the dashboard's metrics, with each sensor's
 sampling interval and a storage estimate. The interval is the same setting as on Manage sensors.
 
+## Dependency graph
+
+The **Graph** button beside *Sensor dependency* opens an advanced, read-only view of the saved setup
+(`GET /hub/pages/<id>/graph`, `?scope=all` for every dashboard). Edges run from inputs to the metrics
+that use them. Each computed metric shows its update mode. Phones get an indented tree by default;
+select a node for details and links to its sensor or dashboard.
+
+Hints are advisory and never change anything:
+
+| Code | Level | Meaning |
+|---|---|---|
+| `missing_sensor`, `missing_ref` | error | An input sensor, reading or computed metric does not exist |
+| `cycle`, `invalid_expr`, `derive_error` | error | Circular dependency or invalid formula |
+| `remote_on_change` | warn | An on-change metric uses a remote (MQTT) input; a schedule is steadier |
+| `disabled`, `no_recent_data` | warn | An input sensor is off or has stopped reporting |
+| `stale_input` | warn | An upstream computed input can be older than `max_skew` allows |
+| `mixed_rates` | info | On-change inputs whose rates differ 3x or more |
+| `period_on_change` | info | A day/week/month helper reruns with every sample |
+| `oversampled` | info | An interval schedule at least twice as fast as its inputs |
+
 ## Detectors
 
 - Python files with `def detect(data, params=None)`, stored in `data/detectors/` (shared) or `data/detectors/<dashboard id>/`.

@@ -134,6 +134,7 @@ Key design choices:
 | `pages.py` | 78 | Facade that re-exports `page_schema`, `page_query` and `export` for compatibility |
 | `page_schema.py` | 939 | Dashboard schema: validation, ID rules, defaults, CRUD on `data/pages.json` |
 | `page_query.py` | 746 | Dashboard series queries, reactive computed series, metric catalog, storage and dependency stats |
+| `depgraph.py` | 368 | Read-only metric dependency graph and configuration hints |
 | `export.py` | 466 | CSV/TXT export for dashboards and sensors with `align=raw\|1m\|5m\|1h` and RLE forward-fill |
 | `pageapi.py` | 609 | `/hub/pages*`, `/hub/detectors*`, `/hub/recompute*` routes; publishes SSE `config` |
 | `detectors.py` | 573 | Sandboxed Python detectors attached to dashboards |
@@ -343,6 +344,7 @@ Dashboards (called *pages* in code) are stored in `data/pages.json`. The former 
 |---|---|
 | `page_schema.py` | Validation and normalization of dashboards, ID rules (`ID_RE = ^[a-z0-9][a-z0-9_-]{0,63}$`, metric key and identifier patterns, colour patterns, layout icons), defaults, identifier migration, CRUD (`load_all`, `save_all`, `get_page`, `upsert_page`, `rename_and_upsert_page`, `delete_page`, `set_pages_nav`) |
 | `page_query.py` | `metric_catalog()`, `query_page_data()` (series for plots, tier choice, latest values, stats), reactive computed series, `export_scope_keys()`, storage statistics and sensor dependency analysis |
+| `depgraph.py` | `build()`: dependency graph nodes, edges and hints for `GET /hub/pages/<id>/graph` (drawn by `static/depgraph.js`) |
 | `export.py` | `export_page_csv/txt`, `export_sensor_csv/txt`, `export_selection`, alignment handling |
 | `pages.py` | Re-exports the public names of the three modules so existing imports (`import pages`) keep working |
 
