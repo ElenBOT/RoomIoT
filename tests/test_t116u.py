@@ -2,6 +2,7 @@
 1. Sensors Readings table columns Reading ID | Tier | Value | Label & Unit | Updated, tier badges shared with Page Editor Metrics.
 2. '+ Derived' rows (editing tier) + Python modal with raw-only rule and live POST /hub/drivers/<id>/validate-derive.
 3. Home 'Manage pages' + 2-pane page-editor (pages list left / editor right, stacked on mobile)."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import json
 import os
 import shutil
@@ -174,7 +175,7 @@ class ManagePages(unittest.TestCase):
 
 JSDOM = r"""
 const { JSDOM, VirtualConsole } = require("jsdom");
-const B = "http://127.0.0.1:8080";
+const B = process.env.ROOMIOT_TEST_BASE || "http://127.0.0.1:9";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function load(path) {
   const vc = new VirtualConsole(); const errs = [];

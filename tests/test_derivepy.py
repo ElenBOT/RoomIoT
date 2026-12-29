@@ -1,4 +1,5 @@
 """t93u: derivepy - def derive(raw) -> dict, restricted Python. Run: python3 tests/test_derivepy.py"""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import os
 import sys
 import unittest

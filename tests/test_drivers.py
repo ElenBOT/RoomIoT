@@ -1,5 +1,6 @@
 """t92u/t93u: drivers (manifests + prefs), per-sensor derive(raw) readings stored with the sample's ts.
 Run: python3 tests/test_drivers.py (uses temporary prefs / history files, never the live ones)."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import json
 import os
 import sqlite3

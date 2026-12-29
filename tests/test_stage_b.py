@@ -1,4 +1,5 @@
 """Stage B tests: Sensors Alerts panel, browser write-token helper, alerts CRUD + token guard."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import json
 import os
 import re

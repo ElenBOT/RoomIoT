@@ -1,5 +1,6 @@
 """t132u: shared download modal (Overview rows + page header, icon-only buttons) and the export
 endpoint's multi-selection (sel=1, chart=<id>, axis=<chart_id>:<axis_no 1-based>) and format=csv|txt."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import csv
 import io
 import json

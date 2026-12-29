@@ -1,6 +1,7 @@
 """t130u: ENS160 waits for the same-cycle AHT21 sample; flatter, one-line Settings rows with a
 "Show" checkbox label; Download readings left Settings for a per-page Download menu
 (whole page / one chart / one axis) backed by /hub/pages/<id>/export?chart=&axis=."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import csv
 import io
 import json

@@ -2,6 +2,9 @@
 """t107u: Home Pages order + lowercase working + Pages dependency status, editable Page ID with
 rename & 409 collision, Charts Title+Unit+explanation, single 3-state cycling Display/Plot button,
 + Sensor metric 2-pane picker, + Computed metric Python AST sandbox with no-nesting enforcement."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
+def _det_root():  # detectors live in the private test server copy once a request started it
+    return os.environ.get("ROOMIOT_TEST_SERVER_DIR") or os.path.dirname(HERE)
 import json
 import os
 import re
@@ -97,7 +100,7 @@ class EditablePageId(unittest.TestCase):
                 "id": "tmp_det", "code": det_code, "enable": True,
             })
             self.assertEqual(st, 201, body)
-            self.assertTrue(os.path.isdir(os.path.join(HERE, "data", "detectors", old_id)))
+            self.assertTrue(os.path.isdir(os.path.join(_det_root(), "data", "detectors", old_id)))
 
             # Invalid new ID -> 400
             st, _ = req("/hub/pages/" + old_id, "PUT", {
@@ -128,8 +131,8 @@ class EditablePageId(unittest.TestCase):
             self.assertEqual(j["renamed_from"], old_id)
             self.assertEqual(req("/hub/pages/" + old_id)[0], 404)
             self.assertEqual(req("/hub/pages/" + new_id)[0], 200)
-            self.assertFalse(os.path.isdir(os.path.join(HERE, "data", "detectors", old_id)))
-            self.assertTrue(os.path.isdir(os.path.join(HERE, "data", "detectors", new_id)))
+            self.assertFalse(os.path.isdir(os.path.join(_det_root(), "data", "detectors", old_id)))
+            self.assertTrue(os.path.isdir(os.path.join(_det_root(), "data", "detectors", new_id)))
             st_d, body_d = req("/hub/pages/" + new_id + "/detectors")
             self.assertEqual(st_d, 200)
             det_ids = [d["id"] for d in json.loads(body_d)["detectors"]]

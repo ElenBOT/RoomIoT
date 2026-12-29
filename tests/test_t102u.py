@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """t102u: header updated-ago + clock, chart pan/zoom, stats in chart captions, per-sensor sampling rate."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import os
 import re
 import unittest

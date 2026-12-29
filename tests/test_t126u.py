@@ -5,6 +5,7 @@ math expressions were evaluated by a recursive AST interpreter.
 These tests pin the fix: no trace hook is installed while computed metrics run,
 runaway loops are still stopped by the execution budget, results are unchanged,
 and the reactive evaluation stays fast (linear) on long series."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import math
 import os
 import sys

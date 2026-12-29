@@ -1,6 +1,7 @@
 """t136u: Manage pages Layouts (one row: Name, cols, rows, auto icon, default, up, down, x; chart titles in
 cells; each cols x rows once, blocked in UI and server), Overview pages list as wide as Sensor schedule,
 and per-page Sensor dependency (GET /hub/pages/<id>/deps) with storage estimates."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import copy
 import json
 import unittest

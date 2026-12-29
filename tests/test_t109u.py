@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """t109u: remove Nav order / Show in nav from Edit Page, red error highlights (fields + expression
 line), rounded General/Charts inputs matching Metrics, verbatim Python errors from validate-compute."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import json
 import os
 import re

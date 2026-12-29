@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """t105u: auto-scale Y as in pre-t99u applyY()/rangeOfCols(): visible window only, plotted series only,
 pad = max(span * frac, minPad) (temperature 14% / 0.4, humidity 12% / 1)."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import json
 import os
 import re

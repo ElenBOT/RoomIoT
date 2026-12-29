@@ -1,6 +1,7 @@
 """t133u: download modal copies the page sidebar's time selection exactly (same markup/classes, rounded
 corners, shared CSS) and shows each axis's metrics as the Page Editor's colored pills (.pe-mchip).
 test_t114u fallback-nav check is order-independent (top-bar order is user-editable)."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import json
 import re
 import unittest

@@ -3,6 +3,7 @@
 Validate button + scrollable 'return: ...' output, 2 dropdowns + '+' in Expression tab,
 Label & Unit inside Expression tab, empty unit + 'bool' first-class unit,
 and Bool-Metric Highlight Rules (min duration, max gap, label, color, shading, chips)."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import json
 import os
 import unittest

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """t103u/t104u: original pre-t99u pan buffer, Highlight rules module and text-size controls."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import json
 import os
 import time

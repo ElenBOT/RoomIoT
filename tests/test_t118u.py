@@ -1,5 +1,6 @@
 """t118u: Sensors Readings shares the Page Editor Metrics table HTML/CSS, single-value
 def derive(raw), and Home 'Manage dashboards' is no longer overwritten by home.js."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import json
 import re
 import sys

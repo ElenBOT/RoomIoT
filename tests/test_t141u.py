@@ -1,5 +1,6 @@
 """t141u: rollups (5m/1h/6h), 730d retention, computed materialization + recompute,
 sensor order + export, Overview removed -> Home redirects, delete APIs still blocked."""
+import os as _iso_os, sys as _iso_sys; _iso_sys.path.insert(0, _iso_os.path.dirname(_iso_os.path.abspath(__file__))); import isolate  # noqa: E402,F401  test isolation guard
 import os
 import sqlite3
 import tempfile
