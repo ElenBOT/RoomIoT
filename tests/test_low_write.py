@@ -95,6 +95,8 @@ class TestLowWrite(unittest.TestCase):
         out["csv"] = export.export_page_csv(PAGE, frm=self.base - 60, to=end, db_path=path)
         data = page_query.query_page_data(PAGE, frm=end - 6 * 3600, to=end, max_pts=50, db_path=path)
         data.pop("generated_at", None)
+        for s in data.get("sensors") or []:
+            s.pop("age_s", None)    # depends on the wall clock
         out["page"] = data
         return out
 
