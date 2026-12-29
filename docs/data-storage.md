@@ -4,7 +4,7 @@
 
 All history is in one SQLite file: `data/sensord/history.db`, opened via `roomiot/db.py` in **WAL mode**
 (`PRAGMA journal_mode=WAL`, `PRAGMA synchronous=NORMAL`, `PRAGMA temp_store=MEMORY`, `PRAGMA busy_timeout=30000`,
-schema version `PRAGMA user_version = 2`).
+schema version `PRAGMA user_version = 3`).
 
 | Table | Columns | Contents |
 |---|---|---|
@@ -15,6 +15,7 @@ schema version `PRAGMA user_version = 2`).
 | `rollups_6h` | same | 21600 s buckets |
 | `computed_readings` | `ts, ref, value`, PK `(ref, ts)` | Materialized computed dashboard metrics, `ref` = `page:<dashboard>.<metric>` |
 | `computed_text` | `ts, ref, text`, PK `(ref, ts)` | RLE change-only text computed metrics |
+| `history_recent` | `kind, ts, ref, val` | Live rows (all four reading tables) staged since the last merge |
 | `formula_hashes` | `ref, hash, updated_ts` | Hash of each computed/derived formula, to detect changes |
 | `rollup_meta` | `key, value` | Internal bookkeeping |
 
@@ -30,6 +31,29 @@ To prevent newly polled readings from lagging behind in charts or exports, every
 (`page_query.py`, `export.py`, `pageapi.py`, `driverapi.py`, `localapi.py`, and `Pipe.history()`) calls
 `sensorpipe.flush_if_buffered(db_path)` immediately before opening a read-only connection. When the RAM buffer
 is empty, `flush_if_buffered()` is a fast no-op.
+
+## Low-write staging
+
+Every main table is indexed by `(ref, ts)`, so each ref's newest rows live on their own 4 KiB index page.
+Writing one sample of ~17 numeric refs plus three rollup tiers straight into those tables dirtied about
+70 pages, and closing the connection checkpointed them again: roughly 0.6 MB per minute.
+
+The service (`db.LiveWriter`) now avoids that:
+
+- Each flush commits its rows to `history_recent`, a small append-only table, so a commit touches about
+  one or two pages. Computed metrics are still evaluated on every flush and the SSE event is unchanged.
+- The writer connection stays open, so the WAL is checkpointed every 1000 pages instead of after every
+  commit. It uses `PRAGMA synchronous=FULL`, so every commit is durable as before.
+- `db.open_ro()` shows staged rows together with the main tables, and rollup readers add the buckets
+  those rows affect. Results are identical to direct writes.
+- Staged rows move into the main tables, with their rollups, in one transaction every `ROOMIOT_MERGE_S`
+  seconds (default **1800**), when 3000 rows are staged, and when the service stops. Any other writer
+  (recompute, rename, prune) merges them first. Duplicate or late rows also go in directly.
+  `ROOMIOT_MERGE_S=0` turns staging off.
+- After a crash the staged rows are safe in the database and are visible at the next start.
+
+External tools that read `history.db` directly while the service runs will not see the staged rows.
+Stop the service or read a copy made with `python3 -m roomiot.db backup`, which merges them.
 
 ## RLE change-only text storage
 
@@ -53,7 +77,7 @@ otherwise raw rows are used.
 | about 1-2 years | 6 h |
 
 Each rollup bucket keeps average, min and max, so the optional min-max **Band** in Plot settings can be drawn on rollup views.
-Rollups are updated when new samples flush and cached in memory; the cache is dropped when the database file changes.
+Rollups are refreshed when staged rows merge (readers include staged rows until then) and cached in memory; the cache is dropped when the database file changes.
 
 ## Retention and backups
 

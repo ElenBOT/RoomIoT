@@ -958,9 +958,20 @@ def _rename_history_refs(old_id, new_id, db_path=None, merge=False):
         return 0
     old_pre, new_pre = old_id + ".", new_id + "."
     moved = 0
+    import db as _db
+    with _db.plain_writer(db_path):
+        return _rename_history_rows(db_path, old_id, new_id, old_pre, new_pre, merge)
+
+
+def _rename_history_rows(db_path, old_id, new_id, old_pre, new_pre, merge):
+    import sqlite3
+    import db as _db
+    moved = 0
     db = sqlite3.connect(db_path, timeout=30, isolation_level=None)
     try:
         db.execute("BEGIN IMMEDIATE")
+        # rows staged by the live writer join the main tables first
+        _db.merge_recent(db)
         have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         tables = [t for t in HISTORY_REF_TABLES if t in have]
         for t in tables:

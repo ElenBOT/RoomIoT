@@ -576,13 +576,27 @@ def storage_stats(db_path=None):
     out["db_bytes"] = os.path.getsize(dbp)
     with _db.open_ro(dbp, timeout=5.0) as conn:
         tabs = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        staged = {}
+        if getattr(conn, "overlay", False):
+            for kind, ref, n in conn.execute(
+                    "SELECT kind, ref, COUNT(*) FROM main.history_recent WHERE kind IN (0, 1) GROUP BY kind, ref"):
+                staged.setdefault(kind, {})[ref] = n
+
+        def _counts(tab, kind):
+            # GROUP BY on the main table stays an index scan; staged rows are added here
+            per = dict(conn.execute("SELECT ref, COUNT(*) FROM main.%s GROUP BY ref" % tab).fetchall())
+            for ref, n in staged.get(kind, {}).items():
+                per[ref] = per.get(ref, 0) + n
+            return per
         if "readings" in tabs:
-            out["rows_num"] = conn.execute("SELECT COUNT(*) FROM readings").fetchone()[0]
-            for ref, n in conn.execute("SELECT ref, COUNT(*) FROM readings GROUP BY ref"):
+            per = _counts("readings", 0)
+            out["rows_num"] = sum(per.values())
+            for ref, n in per.items():
                 out["refs"][ref] = {"rows": n, "table": "num"}
         if "readings_text" in tabs:
-            out["rows_text"] = conn.execute("SELECT COUNT(*) FROM readings_text").fetchone()[0]
-            for ref, n in conn.execute("SELECT ref, COUNT(*) FROM readings_text GROUP BY ref"):
+            per = _counts("readings_text", 1)
+            out["rows_text"] = sum(per.values())
+            for ref, n in per.items():
                 out["refs"][ref] = {"rows": n, "table": "text"}
         st = _dbstat_bytes(conn)
         if st:

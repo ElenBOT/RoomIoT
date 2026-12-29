@@ -55,12 +55,16 @@ def _query_bucketed_numeric(conn, source_table, ref, frm_ts, to_ts, step, is_boo
         b_lo = (frm_i // st_i) * st_i
         b_hi = (to_i // st_i) * st_i
         try:
-            has_any = conn.execute("SELECT 1 FROM %s WHERE ref = ? LIMIT 1" % rtbl, (ref,)).fetchone()
+            pending = _db.recent_rollups(conn, rtbl, ref)
+            has_any = pending or conn.execute("SELECT 1 FROM %s WHERE ref = ? LIMIT 1" % rtbl, (ref,)).fetchone()
             if has_any:
                 rows = conn.execute(
                     "SELECT bucket, avg FROM %s WHERE ref = ? AND bucket >= ? AND bucket <= ? ORDER BY bucket ASC" % rtbl,
                     (ref, b_lo, b_hi),
                 ).fetchall()
+                if pending:
+                    rows = _db.apply_recent_rollups(
+                        rows, {b: (b, r[1]) for b, r in pending.items() if b_lo <= b <= b_hi})
                 return {int(b): (bool(v >= 0.5) if is_bool else float(v)) for b, v in rows if v is not None}
         except sqlite3.OperationalError:
             pass

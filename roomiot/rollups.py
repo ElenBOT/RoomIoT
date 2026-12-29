@@ -202,8 +202,8 @@ def _page_computed_intervals(page, base_intervals):
 
 
 def _latest_computed_ts(db, cref):
-    r1 = db.execute("SELECT MAX(ts) FROM computed_readings WHERE ref = ?", (cref,)).fetchone()
-    r2 = db.execute("SELECT MAX(ts) FROM computed_text WHERE ref = ?", (cref,)).fetchone()
+    r1 = db.execute("SELECT ts FROM computed_readings WHERE ref = ? ORDER BY ts DESC LIMIT 1", (cref,)).fetchone()
+    r2 = db.execute("SELECT ts FROM computed_text WHERE ref = ? ORDER BY ts DESC LIMIT 1", (cref,)).fetchone()
     cands = [int(x[0]) for x in (r1, r2) if x is not None and x[0] is not None]
     return max(cands) if cands else None
 
@@ -311,6 +311,10 @@ def insert_rle_text(db, table, ts, ref, text):
     if table not in _RLE_TEXT_TABLES:
         raise ValueError("unsupported RLE text table: %s" % table)
     ts_i = int(ts)
+    if getattr(db, "live", False):
+        staged = _db.stage_text(db, table, ts_i, ref, text)
+        if staged is not None:
+            return staged
     prev = db.execute(
         "SELECT ts, text FROM %s WHERE ref = ? AND ts <= ? ORDER BY ts DESC LIMIT 1" % table,
         (ref, ts_i),
@@ -364,6 +368,8 @@ def compact_rle_text(db_or_path, vacuum=False):
     stats = {}
     try:
         ensure_tables(conn)
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='history_recent'").fetchone():
+            _db.merge_recent(conn)
         for tbl in _RLE_TEXT_TABLES:
             before = conn.execute("SELECT COUNT(*) FROM %s" % tbl).fetchone()[0]
             conn.execute(
@@ -404,51 +410,15 @@ def prune_old(db, now_ts=None, days=HISTORY_DAYS):
 
 def update_rollups_for_points(db, ref, timestamps, source_table="readings"):
     """Idempotently recompute affected 5m -> 1h -> 6h rollup buckets for one numeric ref."""
-    if not timestamps:
-        return
-    b5s = sorted({(int(ts) // 300) * 300 for ts in timestamps})
-    for b5 in b5s:
-        row = db.execute(
-            "SELECT AVG(value), MIN(value), MAX(value), COUNT(*) FROM %s WHERE ref = ? AND ts >= ? AND ts < ?" % source_table,
-            (ref, b5, b5 + 300),
-        ).fetchone()
-        if row and row[3]:
-            db.execute(
-                "INSERT OR REPLACE INTO rollups_5m (bucket, ref, avg, min, max, count) VALUES (?, ?, ?, ?, ?, ?)",
-                (b5, ref, float(row[0]), float(row[1]), float(row[2]), int(row[3])),
-            )
-        else:
-            db.execute("DELETE FROM rollups_5m WHERE ref = ? AND bucket = ?", (ref, b5))
+    if getattr(db, "live", False):
+        return      # staged rows: rollups are refreshed at merge and overlaid on read
+    _db.update_rollups(db, ref, timestamps, source_table=source_table)
 
-    b1hs = sorted({(b5 // 3600) * 3600 for b5 in b5s})
-    for b1h in b1hs:
-        row = db.execute(
-            "SELECT SUM(avg * count) / SUM(count), MIN(min), MAX(max), SUM(count) "
-            "FROM rollups_5m WHERE ref = ? AND bucket >= ? AND bucket < ?",
-            (ref, b1h, b1h + 3600),
-        ).fetchone()
-        if row and row[3]:
-            db.execute(
-                "INSERT OR REPLACE INTO rollups_1h (bucket, ref, avg, min, max, count) VALUES (?, ?, ?, ?, ?, ?)",
-                (b1h, ref, float(row[0]), float(row[1]), float(row[2]), int(row[3])),
-            )
-        else:
-            db.execute("DELETE FROM rollups_1h WHERE ref = ? AND bucket = ?", (ref, b1h))
 
-    b6hs = sorted({(b1h // 21600) * 21600 for b1h in b1hs})
-    for b6h in b6hs:
-        row = db.execute(
-            "SELECT SUM(avg * count) / SUM(count), MIN(min), MAX(max), SUM(count) "
-            "FROM rollups_1h WHERE ref = ? AND bucket >= ? AND bucket < ?",
-            (ref, b6h, b6h + 21600),
-        ).fetchone()
-        if row and row[3]:
-            db.execute(
-                "INSERT OR REPLACE INTO rollups_6h (bucket, ref, avg, min, max, count) VALUES (?, ?, ?, ?, ?, ?)",
-                (b6h, ref, float(row[0]), float(row[1]), float(row[2]), int(row[3])),
-            )
-        else:
-            db.execute("DELETE FROM rollups_6h WHERE ref = ? AND bucket = ?", (ref, b6h))
+def _store_computed(db, cref, t, num):
+    if not _db.stage_numeric(db, "computed_readings", t, cref, num):
+        db.execute("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", (t, cref, num))
+    update_rollups_for_points(db, cref, [t], source_table="computed_readings")
 
 
 def rebuild_rollups_for_ref(db, ref, source_table="readings"):
@@ -548,6 +518,7 @@ _ROLLUP_ROWS_LOCK = threading.Lock()
 def _rollup_rows_cached(conn, rtable, ref):
     try:
         dbfile = conn.execute("PRAGMA database_list").fetchone()[2]
+        gen = _db.live_generation(dbfile)
         # Signature of the committed database file. PRAGMA data_version is per connection and a
         # fresh read connection starts at 1 every time, so it cannot tell requests apart.
         # In rollback-journal mode every commit rewrites the main db file, which updates its
@@ -560,7 +531,7 @@ def _rollup_rows_cached(conn, rtable, ref):
             sig += (wst.st_mtime_ns, wst.st_size)
         except OSError:
             pass
-        sig += (conn.total_changes,)
+        sig += (conn.total_changes, gen)
     except sqlite3.Error:
         return None
     key = (dbfile, rtable, ref)
@@ -572,6 +543,9 @@ def _rollup_rows_cached(conn, rtable, ref):
         "SELECT bucket, avg, min, max, count FROM %s WHERE ref = ? ORDER BY bucket ASC" % rtable,
         (ref,),
     ).fetchall()
+    pending = _db.recent_rollups(conn, rtable, ref)
+    if pending:
+        rows = _db.apply_recent_rollups(rows, pending)
     buckets = [r[0] for r in rows]
     with _ROLLUP_ROWS_LOCK:
         _ROLLUP_ROWS_CACHE[key] = (sig, (buckets, rows))
@@ -908,8 +882,7 @@ def on_new_samples(db, num_rows, txt_rows, pages_list=None):
                 insert_rle_text(db, "computed_text", t, cref, val)
             else:
                 num = 1.0 if isinstance(val, bool) and val else (0.0 if isinstance(val, bool) else float(val))
-                db.execute("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", (t, cref, num))
-                update_rollups_for_points(db, cref, [t], source_table="computed_readings")
+                _store_computed(db, cref, t, num)
             if get_formula_hash(db, cref) is None:
                 set_formula_hash(db, cref, m["expr"], schedule=m.get("schedule"))
             updated[k] = t
@@ -1012,8 +985,7 @@ def run_scheduled_computed(db, now=None, pages_list=None):
                     insert_rle_text(db, "computed_text", t_due, cref, val)
                 else:
                     num = 1.0 if isinstance(val, bool) and val else (0.0 if isinstance(val, bool) else float(val))
-                    db.execute("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", (t_due, cref, num))
-                    update_rollups_for_points(db, cref, [t_due], source_table="computed_readings")
+                    _store_computed(db, cref, t_due, num)
                 if get_formula_hash(db, cref) is None:
                     set_formula_hash(db, cref, m["expr"], schedule=sched)
                 with _SCHED_LOCK:
@@ -1033,8 +1005,7 @@ def run_scheduled_computed(db, now=None, pages_list=None):
                     insert_rle_text(db, "computed_text", t, cref, val)
                 else:
                     num = 1.0 if isinstance(val, bool) and val else (0.0 if isinstance(val, bool) else float(val))
-                    db.execute("INSERT OR REPLACE INTO computed_readings (ts, ref, value) VALUES (?, ?, ?)", (t, cref, num))
-                    update_rollups_for_points(db, cref, [t], source_table="computed_readings")
+                    _store_computed(db, cref, t, num)
                 if get_formula_hash(db, cref) is None:
                     set_formula_hash(db, cref, m["expr"], schedule=sched)
                 updated[k] = t

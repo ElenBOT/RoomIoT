@@ -53,7 +53,7 @@ only the Python standard library; the browser UI is plain HTML, CSS and JavaScri
         |                    |                         |
         v                    v                         v
   SQLite history.db     rollups.on_new_samples    alerts.evaluate
-  (WAL, user_version=2)  - rollups 5m/1h/6h        (threshold / offline rules,
+  (WAL, user_version=3)  - rollups 5m/1h/6h        (threshold / offline rules,
   readings               - materialized computed    webhook POST in a thread)
   readings_text (RLE)      metrics
   computed_*               (rollups.py)
@@ -198,14 +198,16 @@ All history lives in `data/sensord/history.db`. Timestamps (`ts`, `bucket`) are 
 | `computed_readings` | `ts, ref, value`, PK `(ref, ts)` | Materialized numeric computed dashboard metrics; `ref` = `page:<dashboard>.<metric>` |
 | `computed_text` | `ts, ref, text`, PK `(ref, ts)` | Materialized text computed metrics, stored RLE |
 | `rollups_5m` / `rollups_1h` / `rollups_6h` | `bucket, ref, avg, min, max, count`, PK `(ref, bucket)` | Pre-aggregated numeric series (300 s, 3600 s, 21600 s) |
+| `history_recent` | `kind, ts, ref, val` (no index) | Live rows staged between merges (see 3.4) |
 | `formula_hashes` | `ref, hash, updated_ts` | Hash of each derived/computed formula, to detect changes |
 | `rollup_meta` | `key, value` | Bookkeeping (`rollups_v1`, `schema_v2_ts`) |
 
 **Schema versioning.** `PRAGMA user_version` records the schema version; the current
-`db.SCHEMA_VERSION` is **2**:
+`db.SCHEMA_VERSION` is **3**:
 
 - 1: base tables listed above.
 - 2: RLE text storage for `readings_text` / `computed_text`, plus WAL mode.
+- 3: `history_recent` staging table (additive; existing tables are untouched).
 
 `rollups.ensure_tables()` calls `db.migrate_history_db()`, which creates missing tables and advances
 `user_version`. It returns immediately when the database is already at `SCHEMA_VERSION`.
@@ -259,8 +261,26 @@ Consequences to keep in mind:
 
 - A hard kill (`SIGKILL`, power loss) loses at most the rows buffered since the last flush.
 
-Batching plus WAL turns many small per-sample commits into a few grouped commits, which is the main
-lever for SD-card longevity.
+Batching plus WAL turns many small per-sample commits into fewer grouped commits. On its own that is
+not enough when sensors sample slower than the flush interval, because each flush still rewrites one
+index page per ref and rollup tier.
+
+**Low-write staging.** The service's pipeline writes through `db.LiveWriter`, one long-lived
+connection (`synchronous=FULL`; closing a connection per flush used to force a checkpoint every time):
+
+- New rows are appended to `history_recent` (no secondary index, so about one page per commit).
+  Rollup updates are deferred.
+- For each `(table, ref)` staged rows are always newer than the rows in the main table. A write that
+  would break this merges everything first and continues directly in the same transaction.
+- While staging, the writer and every `db.open_ro()` reader get TEMP views named like the main tables
+  that concatenate both sides. Readers pin one snapshot. `db.recent_rollups()` computes the affected
+  rollup buckets on demand for `rollups._rollup_rows_cached()` and `export._query_bucketed_numeric()`.
+- `db.merge_recent()` moves staged rows home and updates rollups: every `ROOMIOT_MERGE_S` (default
+  1800 s), at 3000 staged rows, on `Pipe.stop()`, and inside `db.open_rw()` and `db.backup_sqlite()`.
+- Code that writes history must go through `db.open_rw()` (or `db.plain_writer()` plus
+  `db.merge_recent()`); the live writer goes direct while such a writer is open. New read queries over
+  a whole table (`GROUP BY ref`, `MAX(ts)`) should query `main.<table>` and the staging table
+  separately, or use `ORDER BY ts DESC LIMIT 1`, to keep using the index.
 
 ### 3.5 RLE (run-length encoded) text storage
 
@@ -548,10 +568,10 @@ Alert rules can also be managed from the compact Alerts panel on the Sensors pag
 
 ### 8.2 Add a database schema migration
 
-1. In `roomiot/db.py`, increase `SCHEMA_VERSION` (for example to 3) and document the new version in
+1. In `roomiot/db.py`, increase `SCHEMA_VERSION` (for example to 4) and document the new version in
    the module docstring.
-2. In `migrate_history_db()`, add a step `if ver < 3:` that performs the change (new table, column,
-   index or data rewrite) and then sets `PRAGMA user_version = 3`. Keep every step idempotent
+2. In `migrate_history_db()`, add a step `if ver < 4:` that performs the change (new table, column,
+   index or data rewrite) and then sets `PRAGMA user_version = 4`. Keep every step idempotent
    (`CREATE TABLE IF NOT EXISTS`, check columns before `ALTER TABLE`), because databases can arrive
    from any older version.
 3. Add new table DDL to `_HISTORY_DDL` if fresh databases need it.
@@ -631,6 +651,7 @@ in CI.
 | `CTL_NOSCHED` | unset | Do not start the `/ctl` rule scheduler |
 | `CTL_DATA` | `data/` | Control API data directory |
 | `ROOMIOT_FLUSH_S` | `10` | Seconds between RAM buffer flushes to `history.db` (`0` = write immediately) |
+| `ROOMIOT_MERGE_S` | `1800` | Seconds between merges of staged live rows into the main tables (`0` = write directly) |
 | `ROOMIOT_DRIVERS` | `drivers/` | Driver folder (tests) |
 | `ROOMIOT_PREFS` | `data/sensor_prefs.json` | Sensor preferences file (tests) |
 | `SENSORD_DATA` | `data/sensord/` | sensord data directory, including `history.db` |

@@ -6,6 +6,8 @@
                                   data/sensor_prefs.json derived_py), numbers or strings, from THAT sample
                   --buffer-->     RAM write buffer flushed to data/sensord/history.db (WAL mode) every
                                   ROOMIOT_FLUSH_S (default 10 s), or immediately on read via flush_if_buffered()
+                  --stage-->      live rows commit to the small history_recent table (db.LiveWriter); readers
+                                  see them at once, and they merge into the tables below every ROOMIOT_MERGE_S
                   --store-->      readings (numeric) + readings_text (RLE change-only strings) + 5m/1h/6h rollups
 
 Cross-sensor dashboard computed metrics (def compute(sensors)) are materialized in
@@ -29,6 +31,8 @@ import sensorbuild
 
 HISTORY_DAYS = rollups.HISTORY_DAYS
 HISTORY_FLUSH_S = float(os.environ.get("ROOMIOT_FLUSH_S", "10"))
+# Low-write staging: live rows go to history_recent and are merged every ROOMIOT_MERGE_S (0 = off).
+HISTORY_MERGE_S = float(os.environ.get("ROOMIOT_MERGE_S", "1800"))
 SNAPSHOT_S = 900
 
 _ACTIVE_LOCK = threading.Lock()
@@ -140,7 +144,7 @@ def _ensure_tables(db):
 class Pipe:
     """Background watcher: polls the ctx dir (mtime) once a second and stores raw + derived readings."""
 
-    def __init__(self, load_defs=None, interval=1.0, history_path=None, flush_interval=None):
+    def __init__(self, load_defs=None, interval=1.0, history_path=None, flush_interval=None, merge_interval=None):
         self.load_defs = load_defs
         self.interval = interval
         self.lock = threading.Lock()
@@ -154,6 +158,9 @@ class Pipe:
             self.flush_interval = float(os.environ.get("ROOMIOT_FLUSH_S", str(HISTORY_FLUSH_S)))
         else:
             self.flush_interval = float(flush_interval)
+        # merge_interval None = direct writes; the service passes HISTORY_MERGE_S.
+        self.writer = _db.LiveWriter(self.history_path, merge_interval) if merge_interval and merge_interval > 0 else None
+        self._pruned_at = None
         self._buf_lock = threading.Lock()
         self._flush_lock = threading.Lock()
         self._flushing = False
@@ -187,6 +194,9 @@ class Pipe:
                     if inst is not None:
                         try:
                             inst.flush(force=True)
+                            if inst.writer is not None and inst.writer.conn is not None:
+                                with inst._flush_lock:
+                                    inst.writer.close()
                         except Exception:  # noqa: BLE001
                             pass
 
@@ -202,7 +212,11 @@ class Pipe:
             t.join(timeout=5.0)
         self.thread = None
         try:
-            return self.flush(force=True)
+            n = self.flush(force=True)
+            if self.writer is not None:
+                with self._flush_lock:
+                    self.writer.close()     # a stopped service leaves every row in the main tables
+            return n
         finally:
             if active_pipe() is self:
                 register_active_pipe(None)
@@ -213,6 +227,9 @@ class Pipe:
                 self.poll()
                 self.maybe_flush()
                 self.maybe_run_scheduled()
+                if self.writer is not None and self.writer.conn is not None:
+                    with self._flush_lock:
+                        self.writer.merge_if_due()
             except Exception:  # noqa: BLE001 — never let the watcher die
                 self.errors += 1
             self._stop_event.wait(self.interval)
@@ -266,6 +283,8 @@ class Pipe:
                     "readings": len(self.cache), "runs": self.runs, "errors": self.errors,
                     "buffered_rows": buffered, "flushes": self.flushes, "flush_errors": self.flush_errors,
                     "flush_interval_s": self.flush_interval,
+                    "merge_interval_s": self.writer.merge_interval if self.writer else 0,
+                    "merges": self.writer.merges if self.writer else 0,
                     "ctx_dir": sensorbuild.ctx_dir()}
 
     # dev-only history, separate from production's readings.db
@@ -308,7 +327,7 @@ class Pipe:
             return 0
         written = 0
         with self._flush_lock:
-            with _db.open_rw(self.history_path, timeout=5) as db:
+            with self._write() as db:
                 _ensure_tables(db)
                 written = rollups.run_scheduled_computed(db)
         if written > 0:
@@ -322,6 +341,11 @@ class Pipe:
             except Exception:  # noqa: BLE001
                 pass
         return written
+
+    def _write(self, direct=False):
+        if self.writer is not None:
+            return self.writer.transaction(direct=direct)
+        return _db.open_rw(self.history_path, timeout=5)
 
     def flush(self, force=True):
         """Write all RAM-buffered rows to history.db in one transaction and publish an SSE sample event."""
@@ -343,15 +367,25 @@ class Pipe:
                     self._last_flush = time.monotonic()
                 os.makedirs(os.path.dirname(self.history_path) or ".", exist_ok=True)
                 try:
-                    with _db.open_rw(self.history_path, timeout=5) as db:
+                    prune = self.runs % 500 == 1
+                    if self.writer is not None:
+                        prune = prune and self._pruned_at != self.runs
+                    with self._write(direct=prune) as db:
                         _ensure_tables(db)
                         if rows:
-                            db.executemany("INSERT OR REPLACE INTO readings VALUES (?, ?, ?)", rows)
+                            if self.writer is None:
+                                db.executemany("INSERT OR REPLACE INTO readings VALUES (?, ?, ?)", rows)
+                            else:
+                                for ts, ref, val in rows:
+                                    if not _db.stage_numeric(db, "readings", ts, ref, val):
+                                        db.execute("INSERT OR REPLACE INTO readings VALUES (?, ?, ?)", (ts, ref, val))
                         if trows:
                             rollups.insert_rle_text_rows(db, "readings_text", trows)
                         rollups.on_new_samples(db, rows, trows)
-                        if self.runs % 500 == 1:
+                        if prune:
                             rollups.prune_old(db, days=HISTORY_DAYS)
+                    if prune:
+                        self._pruned_at = self.runs
                     self.flushes += 1
                 except Exception:
                     self.flush_errors += 1

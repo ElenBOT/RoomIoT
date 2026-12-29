@@ -228,7 +228,7 @@ def boot(log):
         log("sensord runtime build failed: %s" % rt.get("log", "")[-300:])
     build_drivers(log)
     SB.write_conf(_defs())
-    PIPE = sensorpipe.Pipe(_defs)
+    PIPE = sensorpipe.Pipe(_defs, merge_interval=sensorpipe.HISTORY_MERGE_S)
     PIPE.start()
     if os.environ.get("SENSORD_AUTOSTART", "1") == "1":
         r = SB.sensord_start()

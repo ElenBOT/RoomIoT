@@ -72,7 +72,7 @@ def _data_version():
         import sensorpipe as _sp
         _sp.flush_if_buffered(pages.HISTORY_DB)
         with _db.open_ro(pages.HISTORY_DB, timeout=5.0) as conn:
-            return conn.execute("SELECT MAX(rowid) FROM readings").fetchone()[0]
+            return _db.data_marker(conn)
     except Exception:
         return None
 
