@@ -4,6 +4,10 @@ RoomIoT is a small, reusable IoT framework for single-board computers (SBC) runn
 It reads sensors through a C acquisition daemon (`sensord`), stores the readings in SQLite,
 and serves an English web UI plus an HTTP API from one Python process on port **8080**.
 
+<img width="1855" height="990" alt="image" src="https://github.com/user-attachments/assets/de996b4a-6718-4c1e-b28f-d71d15012107" />
+<img width="1867" height="992" alt="image" src="https://github.com/user-attachments/assets/02010583-7319-4748-9474-ce9fcce0911f" />
+
+
 What you get:
 
 - **Sensor drivers** described by a `manifest.json` plus a small C plugin, compiled on the board.
